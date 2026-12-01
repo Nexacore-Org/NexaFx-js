@@ -1,4 +1,10 @@
-import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  Index,
+  PrimaryGeneratedColumn,
+} from 'typeorm';
 
 export enum EscrowStatus {
   HELD = 'HELD',
@@ -8,6 +14,8 @@ export enum EscrowStatus {
 }
 
 /** Funds taken from the payer and held until they are released to the payee or refunded. */
+@Index('idx_escrow_holds_payer_created', ['payerId', 'createdAt', 'id'])
+@Index('idx_escrow_holds_payee_created', ['payeeId', 'createdAt', 'id'])
 @Entity('escrow_holds')
 @Index('idx_escrow_holds_payer', ['payerId'])
 @Index('idx_escrow_holds_payee', ['payeeId'])
@@ -29,7 +37,11 @@ export class EscrowHold {
   currency!: string;
 
   // simple-enum (varchar + check) so the sqlite e2e database can create the table.
-  @Column({ type: 'simple-enum', enum: EscrowStatus, default: EscrowStatus.HELD })
+  @Column({
+    type: 'simple-enum',
+    enum: EscrowStatus,
+    default: EscrowStatus.HELD,
+  })
   status!: EscrowStatus;
 
   /** Informational: when the funds are expected to be released. */

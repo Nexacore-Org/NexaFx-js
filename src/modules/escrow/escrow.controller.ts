@@ -38,6 +38,15 @@ export class EscrowController {
     return this.escrow.listForUser(userId, query);
   }
 
+  @Get(':id')
+  @ApiOperation({ summary: 'Get escrow details (payer, payee, or admin)' })
+  getById(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.escrow.getById(id, { id: user.id, role: user.role });
+  }
+
   @Post(':id/release')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Release held funds to the payee (payer only)' })

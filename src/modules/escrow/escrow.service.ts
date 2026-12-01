@@ -132,6 +132,26 @@ export class EscrowService {
     };
   }
 
+  async getById(id: string, actor: EscrowActor): Promise<EscrowHold> {
+    const hold = await this.holds.findOne({ where: { id } });
+
+    if (!hold) {
+      throw new NotFoundException('Escrow not found');
+    }
+
+    if (
+      hold.payerId !== actor.id &&
+      hold.payeeId !== actor.id &&
+      actor.role !== 'admin'
+    ) {
+      throw new ForbiddenException(
+        'You are not authorized to view this escrow',
+      );
+    }
+
+    return hold;
+  }
+
   /**
    * Shared transition: authorise, flip HELD -> `to` with a conditional UPDATE
    * (409 if it is no longer HELD), then credit the beneficiary - all in one transaction.
@@ -166,7 +186,13 @@ export class EscrowService {
         manager,
       );
 
-      return { ...hold, status: to, resolvedAt: new Date() };
+      const resolvedHold = await manager.findOne(EscrowHold, { where: { id } });
+
+      if (!resolvedHold) {
+        throw new NotFoundException('Escrow not found after resolution');
+      }
+
+      return resolvedHold;
     });
   }
 }

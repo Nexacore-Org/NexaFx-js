@@ -28,6 +28,7 @@ function build(initial?: Partial<EscrowHold>) {
 
   const holds = {
     createQueryBuilder: jest.fn().mockReturnValue(queryBuilder),
+    findOne: jest.fn().mockImplementation(() => (row ? { ...row } : null)),
   };
 
   const manager = {
@@ -103,6 +104,57 @@ const held = (over: Partial<EscrowHold> = {}): Partial<EscrowHold> => ({
 });
 
 describe('EscrowService (#1381)', () => {
+  describe('getById', () => {
+    it('allows the payer to view escrow details', async () => {
+      const { service } = build(held());
+
+      await expect(service.getById('h1', { id: PAYER })).resolves.toMatchObject(
+        {
+          payerId: PAYER,
+          payeeId: PAYEE,
+        },
+      );
+    });
+
+    it('allows the payee to view escrow details', async () => {
+      const { service } = build(held());
+
+      await expect(service.getById('h1', { id: PAYEE })).resolves.toMatchObject(
+        {
+          payerId: PAYER,
+          payeeId: PAYEE,
+        },
+      );
+    });
+
+    it('allows an admin to view any escrow', async () => {
+      const { service } = build(held());
+
+      await expect(
+        service.getById('h1', { id: 'admin-user', role: 'admin' }),
+      ).resolves.toMatchObject({
+        payerId: PAYER,
+        payeeId: PAYEE,
+      });
+    });
+
+    it('rejects unrelated users', async () => {
+      const { service } = build(held());
+
+      await expect(
+        service.getById('h1', { id: 'unrelated-user' }),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('returns 404 for an unknown escrow', async () => {
+      const { service } = build();
+
+      await expect(service.getById('unknown', { id: PAYER })).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+  });
+
   describe('hold', () => {
     it('debits the payer through the transaction manager and records a HELD hold', async () => {
       const { service, wallets, get } = build();
@@ -192,6 +244,7 @@ describe('EscrowService (#1381)', () => {
         expect.anything(),
       );
       expect(result.status).toBe(EscrowStatus.RELEASED);
+      expect(result.resolvedAt).toEqual(get().resolvedAt);
       expect(get().status).toBe(EscrowStatus.RELEASED);
     });
 
