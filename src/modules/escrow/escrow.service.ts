@@ -13,6 +13,7 @@ import { UsersService } from '../../users/users.service';
 import { AccountFreezeService } from '../account-freeze/services/account-freeze.service';
 import { EscrowHold, EscrowStatus } from './entities/escrow-hold.entity';
 import { CreateEscrowDto } from './dto/create-escrow.dto';
+import { ListEscrowDto, EscrowListRole } from './dto/list-escrow.dto';
 
 export interface EscrowActor {
   id: string;
@@ -45,7 +46,15 @@ export class EscrowService {
 
     // #1574: a frozen payer cannot move funds; the payee must exist (404 otherwise).
     await this.accountFreezeService.assertNotFrozen(payerId);
-    await this.usersService.findById(dto.payeeId);
+    const payee = await this.usersService.findById(dto.payeeId);
+
+    if (!payee.isActive) {
+      throw new ForbiddenException(
+        'Inactive users cannot receive escrow funds',
+      );
+    }
+
+    await this.accountFreezeService.assertNotFrozen(dto.payeeId);
 
     return withTransaction(this.dataSource, async (manager) => {
       // Throws "Insufficient balance" (400) if the payer cannot cover it.
@@ -68,7 +77,9 @@ export class EscrowService {
   async release(id: string, actor: EscrowActor): Promise<EscrowHold> {
     return this.resolve(id, EscrowStatus.RELEASED, (hold) => {
       if (hold.payerId !== actor.id) {
-        throw new ForbiddenException('Only the payer can release escrowed funds');
+        throw new ForbiddenException(
+          'Only the payer can release escrowed funds',
+        );
       }
       return hold.payeeId;
     });
@@ -78,18 +89,47 @@ export class EscrowService {
   async refund(id: string, actor: EscrowActor): Promise<EscrowHold> {
     return this.resolve(id, EscrowStatus.REFUNDED, (hold) => {
       if (hold.payeeId !== actor.id && actor.role !== 'admin') {
-        throw new ForbiddenException('Only the payee or an admin can refund escrowed funds');
+        throw new ForbiddenException(
+          'Only the payee or an admin can refund escrowed funds',
+        );
       }
       return hold.payerId;
     });
   }
 
-  async listForUser(userId: string): Promise<EscrowHold[]> {
-    return this.holds
-      .createQueryBuilder('h')
-      .where('h.payerId = :userId OR h.payeeId = :userId', { userId })
+  async listForUser(userId: string, query: ListEscrowDto) {
+    const { page, limit, status, role } = query;
+
+    const qb = this.holds.createQueryBuilder('h');
+
+    if (role === EscrowListRole.PAYER) {
+      qb.where('h.payerId = :userId', { userId });
+    } else if (role === EscrowListRole.PAYEE) {
+      qb.where('h.payeeId = :userId', { userId });
+    } else {
+      qb.where('h.payerId = :userId OR h.payeeId = :userId', { userId });
+    }
+
+    if (status) {
+      qb.andWhere('h.status = :status', { status });
+    }
+
+    const [data, total] = await qb
       .orderBy('h.createdAt', 'DESC')
-      .getMany();
+      .addOrderBy('h.id', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+
+    return {
+      data,
+      meta: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
   }
 
   /**
@@ -114,12 +154,19 @@ export class EscrowService {
         { status: to, resolvedAt: new Date() },
       );
       if (!claimed.affected) {
-        throw new ConflictException(`Escrow is already ${hold.status.toLowerCase()}`);
+        throw new ConflictException(
+          `Escrow is already ${hold.status.toLowerCase()}`,
+        );
       }
 
-      await this.wallets.adjustBalance(beneficiaryId, hold.currency, Number(hold.amount), manager);
+      await this.wallets.adjustBalance(
+        beneficiaryId,
+        hold.currency,
+        Number(hold.amount),
+        manager,
+      );
 
-      return { ...hold, status: to, resolvedAt: new Date() } as EscrowHold;
+      return { ...hold, status: to, resolvedAt: new Date() };
     });
   }
 }
