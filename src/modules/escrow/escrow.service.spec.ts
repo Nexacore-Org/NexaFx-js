@@ -76,11 +76,11 @@ function build(initial?: Partial<EscrowHold>) {
   };
 
   const service = new EscrowService(
-    holds as any,
-    dataSource as any,
-    wallets as any,
-    usersService as any,
-    accountFreezeService as any,
+    holds as ConstructorParameters<typeof EscrowService>[0],
+    dataSource as ConstructorParameters<typeof EscrowService>[1],
+    wallets as ConstructorParameters<typeof EscrowService>[2],
+    usersService as ConstructorParameters<typeof EscrowService>[3],
+    accountFreezeService as ConstructorParameters<typeof EscrowService>[4],
   );
 
   return {
