@@ -1,4 +1,13 @@
-import { IsDateString, IsNumber, IsOptional, IsPositive, IsString, IsUUID, Length, Max } from 'class-validator';
+import {
+  IsDateString,
+  IsNumber,
+  IsOptional,
+  IsPositive,
+  IsString,
+  IsUUID,
+  Length,
+  Max,
+} from 'class-validator';
 
 export class CreateEscrowDto {
   @IsUUID()

@@ -1,10 +1,21 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AuthenticatedUser } from '../../auth/authenticated-user.interface';
 import { CreateEscrowDto } from './dto/create-escrow.dto';
 import { EscrowService } from './escrow.service';
 import { IdempotentRoute } from '../../idempotency/idempotency.decorator';
+import { ListEscrowDto } from './dto/list-escrow.dto';
 
 /** The acting user always comes from the authenticated principal, never from the body. */
 @ApiTags('escrow')
@@ -23,15 +34,27 @@ export class EscrowController {
 
   @Get()
   @ApiOperation({ summary: 'Escrows where the caller is payer or payee' })
-  list(@CurrentUser('id') userId: string) {
-    return this.escrow.listForUser(userId);
+  list(@CurrentUser('id') userId: string, @Query() query: ListEscrowDto) {
+    return this.escrow.listForUser(userId, query);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Get escrow details (payer, payee, or admin)' })
+  getById(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.escrow.getById(id, { id: user.id, role: user.role });
   }
 
   @Post(':id/release')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Release held funds to the payee (payer only)' })
   @IdempotentRoute()
-  release(@Param('id', new ParseUUIDPipe()) id: string, @CurrentUser() user: AuthenticatedUser) {
+  release(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
     return this.escrow.release(id, { id: user.id, role: user.role });
   }
 
@@ -39,7 +62,10 @@ export class EscrowController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Refund held funds to the payer (payee or admin)' })
   @IdempotentRoute()
-  refund(@Param('id', new ParseUUIDPipe()) id: string, @CurrentUser() user: AuthenticatedUser) {
+  refund(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
     return this.escrow.refund(id, { id: user.id, role: user.role });
   }
 }
