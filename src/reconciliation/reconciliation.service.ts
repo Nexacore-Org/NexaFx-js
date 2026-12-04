@@ -32,11 +32,13 @@ export class ReconciliationService {
         order: { id: 'ASC' },
         take: RECONCILE_PAGE_SIZE,
       });
+      if (page.length === 0) break;
       for (const wallet of page) {
         await this.reconcileAccount(wallet.accountId, wallet.currency);
       }
-      if (page.length < RECONCILE_PAGE_SIZE) break;
-      lastId = page[page.length - 1].id;
+      const last = page.at(-1);
+      if (!last || page.length < RECONCILE_PAGE_SIZE) break;
+      lastId = last.id;
     }
   }
 
