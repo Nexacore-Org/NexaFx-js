@@ -96,7 +96,7 @@ export function buildPinoHttpOptions(env: NodeJS.ProcessEnv = process.env) {
     serializers: { req: serializeRequest },
     autoLogging: {
       ignore: (req: { url?: string }) =>
-        IGNORED_REQUEST_PATHS.includes((req.url ?? '').split('?')[0]),
+        IGNORED_REQUEST_PATHS.includes((req.url ?? '').split('?')[0] ?? ''),
     },
     transport:
       env.NODE_ENV !== 'production'
