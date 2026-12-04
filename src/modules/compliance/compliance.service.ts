@@ -16,7 +16,12 @@ export class ComplianceService {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) {
       throw new BadRequestException('period must be YYYY-MM');
     }
-    const [year, month] = period.split('-').map(Number);
+    const [yearRaw, monthRaw] = period.split('-');
+    const year = Number(yearRaw);
+    const month = Number(monthRaw);
+    if (!Number.isInteger(year) || !Number.isInteger(month)) {
+      throw new BadRequestException('period must be YYYY-MM');
+    }
     const periodStart = new Date(Date.UTC(year, month - 1, 1));
     const periodEnd = new Date(Date.UTC(year, month, 1) - 1);
     const range = Between(periodStart, periodEnd);
