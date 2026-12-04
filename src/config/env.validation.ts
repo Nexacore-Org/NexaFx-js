@@ -680,6 +680,14 @@ function assertProductionDbSsl(
   }
 }
 
+function assertProductionBull(nodeEnv: string, disableBull: boolean): void {
+  if (nodeEnv === 'production' && disableBull) {
+    throw new Error(
+      'Environment validation failed:\nDISABLE_BULL: must not be "true" when NODE_ENV=production',
+    );
+  }
+}
+
 export function validateEnv(config: Record<string, unknown>): EnvConfig {
   try {
     const parsed = envSchema.parse(config);
@@ -690,6 +698,7 @@ export function validateEnv(config: Record<string, unknown>): EnvConfig {
       parsed.DB_SSL,
       parsed.DB_SSL_REJECT_UNAUTHORIZED,
     );
+    assertProductionBull(parsed.NODE_ENV, parsed.DISABLE_BULL);
     return parsed;
   } catch (error) {
     if (error instanceof z.ZodError) {
