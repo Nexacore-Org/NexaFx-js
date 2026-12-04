@@ -12,7 +12,7 @@ export interface TimeoutAwareRequest extends Request {
 export function isTimeoutExcluded(req: Pick<Request, 'headers' | 'originalUrl' | 'url'>): boolean {
   const accept = String(req.headers?.accept ?? '');
   if (accept.includes('text/event-stream')) return true;
-  const url = (req.originalUrl ?? req.url ?? '').split('?')[0];
+  const url = (req.originalUrl ?? req.url ?? '').split('?')[0] ?? '';
   return EXCLUDED_PATH_PATTERNS.some((pattern) => pattern.test(url));
 }
 
