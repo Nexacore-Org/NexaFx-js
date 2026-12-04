@@ -39,7 +39,7 @@ export class AdminAuditInterceptor implements NestInterceptor {
 
     const skip = this.reflector.getAllAndOverride<boolean>(SKIP_AUDIT_KEY, [context.getHandler(), context.getClass()]);
     const request = context.switchToHttp().getRequest<AuditedRequest>();
-    const url = (request.originalUrl ?? request.url ?? '').split('?')[0];
+    const url = (request.originalUrl ?? request.url ?? '').split('?')[0] ?? '';
     if (skip || !/(^|\/)admin(\/|$)/.test(url)) return next.handle();
 
     return next.handle().pipe(
