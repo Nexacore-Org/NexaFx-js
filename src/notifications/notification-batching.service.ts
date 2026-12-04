@@ -184,12 +184,13 @@ export class NotificationBatchingService {
     this.emailPending.clear();
 
     for (const [, notifications] of entries) {
-      if (notifications.length === 0) continue;
-      const userId = notifications[0].userId;
+      const first = notifications[0];
+      if (!first) continue;
+      const userId = first.userId;
       const shouldEmail = await this.shouldNotify(
         userId,
         NotificationChannel.EMAIL,
-        notifications[0].eventType,
+        first.eventType,
       );
       if (!shouldEmail) continue;
 
