@@ -284,6 +284,26 @@ describe('ScheduledJobsService', () => {
     );
   });
 
+  it('stops cleanly when a full batch is followed by an empty page', async () => {
+    const fullBatch = Array.from({ length: 100 }, (_, i) =>
+      makeTx(`tx-${i}`, {
+        pendingTimeoutAt: new Date(Date.now() - 200_000 + i),
+      }),
+    );
+    queueBatches([fullBatch, []]);
+    manager.findOne.mockImplementation(
+      (_entity: unknown, options: { where: { id: string } }) => {
+        void _entity;
+        return Promise.resolve(makeTx(options.where.id));
+      },
+    );
+    const svc = makeService();
+
+    await expect(svc.reconcilePendingTransactions()).resolves.toBeUndefined();
+    expect(query.getMany).toHaveBeenCalledTimes(2);
+    expect(locks.runExclusive).toHaveBeenCalledTimes(100);
+  });
+
   it('does not scan when the time budget is already exhausted', async () => {
     queueBatches([[makeTx('tx-1')]]);
     const svc = makeService(
