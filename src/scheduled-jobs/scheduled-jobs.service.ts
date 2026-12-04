@@ -121,10 +121,10 @@ export class ScheduledJobsService {
         }
       }
 
-      const last = batch[batch.length - 1];
+      const last = batch.at(-1);
+      if (!last || batch.length < this.reconcileBatchSize) break;
       lastTimeout = last.pendingTimeoutAt ?? undefined;
       lastId = last.id;
-      if (batch.length < this.reconcileBatchSize) break;
     }
   }
 

@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { EndpointRateLimitService } from '../services/endpoint-rate-limit.service';
+import { errorMessage } from '../../../common/utils/error-message';
 
 @Injectable()
 export class EndpointRateLimitGuard implements CanActivate {
@@ -54,7 +55,9 @@ export class EndpointRateLimitGuard implements CanActivate {
       if (error instanceof HttpException) {
         throw error;
       }
-      this.logger.error(`Endpoint rate limit check failed: ${error.message}`);
+      this.logger.error(
+        `Endpoint rate limit check failed: ${errorMessage(error)}`,
+      );
       throw new HttpException(
         {
           statusCode: HttpStatus.INTERNAL_SERVER_ERROR,

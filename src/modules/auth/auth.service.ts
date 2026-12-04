@@ -16,6 +16,7 @@ import { ActorType } from '../admin-audit/entities/admin-audit-log.entity';
 import { SecretsService } from '../secrets/services/secrets.service';
 import * as jwt from 'jsonwebtoken';
 import { constantTimeEquals } from '../../common/utils/constant-time';
+import { errorMessage } from '../../common/utils/error-message';
 
 @Injectable()
 export class AuthService {
@@ -138,7 +139,10 @@ export class AuthService {
         },
       });
     } catch (error) {
-      this.logger.error(`Failed to log auth event: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to log auth event: ${errorMessage(error)}`,
+        error instanceof Error ? error.stack : undefined,
+      );
     }
   }
 

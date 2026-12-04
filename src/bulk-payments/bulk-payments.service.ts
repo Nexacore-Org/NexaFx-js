@@ -7,6 +7,7 @@ import { BulkPaymentItemEntity } from './entities/bulk-payment-item.entity';
 import { CreateBulkPaymentDto } from './dto/create-bulk-payment.dto';
 import { TransactionEntity } from '../modules/transactions/entities/transaction.entity';
 import { AccountFreezeService } from '../modules/account-freeze/services/account-freeze.service';
+import { errorMessage } from '../common/utils/error-message';
 
 @Injectable()
 export class BulkPaymentsService {
@@ -163,7 +164,7 @@ export class BulkPaymentsService {
       } catch (error) {
         await this.bulkPaymentItemRepo.update(item.id, {
           status: 'failed',
-          error: error.message || 'Processing failed',
+          error: errorMessage(error) || 'Processing failed',
         });
         failCount++;
       }

@@ -1,7 +1,11 @@
-import { NotFoundException } from '@nestjs/common';
+import {
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { FindManyOptions } from 'typeorm';
+import { EncryptionService } from '../common/encryption/encryption.service';
 import { WebhooksService } from './webhooks.service';
 import { WebhookEndpoint } from './webhook-endpoint.entity';
 import {
@@ -54,6 +58,13 @@ describe('WebhooksService.listDeliveries (#1446)', () => {
         {
           provide: getRepositoryToken(WebhookDelivery),
           useValue: deliveriesRepository,
+        },
+        {
+          provide: EncryptionService,
+          useValue: {
+            encrypt: jest.fn((v: string) => v),
+            decrypt: jest.fn((v: string) => v),
+          },
         },
         { provide: getQueueToken('webhooks'), useValue: { add: jest.fn() } },
       ],
@@ -146,6 +157,87 @@ describe('WebhooksService.listDeliveries (#1446)', () => {
 
       expect(deleted).toBe(0);
       expect(deliveriesRepository.delete).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('missing queue guard', () => {
+    const originalNodeEnv = process.env.NODE_ENV;
+
+    afterEach(() => {
+      process.env.NODE_ENV = originalNodeEnv;
+    });
+
+    it('fails fast at startup in production when the webhooks queue is missing', () => {
+      process.env.NODE_ENV = 'production';
+      const unconfigured = new WebhooksService(
+        endpointsRepository as never,
+        deliveriesRepository as never,
+        {} as EncryptionService,
+        undefined,
+      );
+
+      expect(() => unconfigured.onModuleInit()).toThrow(
+        /Webhooks queue is required in production/,
+      );
+    });
+
+    it('marks deliveries FAILED instead of leaving them PENDING when queue is unavailable', async () => {
+      const saveMock = jest.fn(
+        (rows: WebhookDelivery[]) => Promise.resolve(rows),
+      );
+      const createMock = jest.fn((row: Partial<WebhookDelivery>) => row);
+      const endpointsMock = {
+        find: jest.fn().mockResolvedValue([
+          {
+            id: 'ep-1',
+            ownerId: 'owner-1',
+            events: ['transactions.completed'],
+            isActive: true,
+          },
+        ]),
+      };
+      const deliveriesMock = {
+        create: createMock,
+        save: saveMock,
+      };
+      const unconfigured = new WebhooksService(
+        endpointsMock as never,
+        deliveriesMock as never,
+        {} as EncryptionService,
+        undefined,
+      );
+
+      await unconfigured.dispatchEvent(
+        'transactions.completed',
+        ['owner-1'],
+        { transactionId: 'tx-1', senderId: 'owner-1', amount: '10', currency: 'USD' },
+      );
+
+      expect(saveMock).toHaveBeenCalledTimes(2);
+      const savedFailed = saveMock.mock.calls[1]?.[0];
+      expect(savedFailed?.[0]).toMatchObject({
+        status: WebhookDeliveryStatus.FAILED,
+        errorMessage: 'Failed to enqueue webhook delivery: webhooks queue is unavailable',
+      });
+    });
+
+    it('throws ServiceUnavailableException on manual retry when queue is unavailable', async () => {
+      const unconfigured = new WebhooksService(
+        endpointsRepository as never,
+        deliveriesRepository as never,
+        {} as EncryptionService,
+        undefined,
+      );
+      jest
+        .spyOn(unconfigured, 'findDeliveryForOwner')
+        .mockResolvedValue({
+          id: 'del-1',
+          status: WebhookDeliveryStatus.FAILED,
+        } as WebhookDelivery);
+
+      await expect(
+        unconfigured.retryDeliveryForOwner('del-1', 'owner-1'),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
     });
   });
 });

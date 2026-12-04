@@ -82,10 +82,10 @@ export class AdminExportsProcessor {
       }
 
       count += batch.length;
-      const last = batch[batch.length - 1];
-      cursor = { createdAt: last.createdAt, id: last.id };
+      const last = batch.at(-1);
       await job.progress(count);
-      if (batch.length < BATCH_SIZE) break;
+      if (!last || batch.length < BATCH_SIZE) break;
+      cursor = { createdAt: last.createdAt, id: last.id };
     }
 
     await new Promise<void>((resolve, reject) =>

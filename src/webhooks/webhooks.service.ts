@@ -5,7 +5,9 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  OnModuleInit,
   Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { InjectQueue } from '@nestjs/bull';
@@ -21,6 +23,7 @@ import {
 import { Queue } from 'bull';
 import { randomBytes, randomUUID } from 'crypto';
 import { EncryptionService } from '../common/encryption/encryption.service';
+import { errorMessage } from '../common/utils/error-message';
 import { QUEUE_NAMES } from '../queues/queue.constants';
 import { WebhookEndpoint } from './webhook-endpoint.entity';
 import {
@@ -73,10 +76,6 @@ const SWEEP_BATCH_SIZE = 100;
 /** A PENDING row older than this with no live Bull job is considered stranded. */
 const STALE_PENDING_MINUTES = 5;
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 function deliveryJobOptions(deliveryId: string) {
   return {
     jobId: deliveryId,
@@ -127,7 +126,7 @@ async function validateWebhookUrl(rawUrl: string): Promise<void> {
 }
 
 @Injectable()
-export class WebhooksService {
+export class WebhooksService implements OnModuleInit {
   private readonly logger = new Logger(WebhooksService.name);
 
   constructor(
@@ -140,6 +139,23 @@ export class WebhooksService {
     @InjectQueue(QUEUE_NAMES.WEBHOOKS)
     private readonly webhooksQueue?: Queue,
   ) {}
+
+  onModuleInit(): void {
+    if (process.env.NODE_ENV === 'production' && !this.webhooksQueue) {
+      throw new Error(
+        'Webhooks queue is required in production; ensure Redis and Bull are enabled',
+      );
+    }
+  }
+
+  private requireQueue(): Queue {
+    if (!this.webhooksQueue) {
+      throw new ServiceUnavailableException(
+        'Webhooks queue is unavailable (Bull/Redis is disabled)',
+      );
+    }
+    return this.webhooksQueue;
+  }
 
   async createEndpoint(dto: CreateWebhookEndpointDto): Promise<CreatedWebhookEndpoint> {
     const activeCount = await this.endpointsRepository.count({
@@ -353,8 +369,22 @@ export class WebhooksService {
       opts: deliveryJobOptions(delivery.id),
     }));
 
+    if (!this.webhooksQueue) {
+      for (const delivery of deliveries) {
+        delivery.status = WebhookDeliveryStatus.FAILED;
+        delivery.errorMessage =
+          'Failed to enqueue webhook delivery: webhooks queue is unavailable';
+      }
+      await this.deliveriesRepository.save(deliveries);
+      this.logger.warn(
+        `Webhooks queue unavailable; ${deliveries.length} delivery(ies) marked FAILED`,
+      );
+      return;
+    }
+
+    const queue = this.webhooksQueue;
     try {
-      await this.webhooksQueue.addBulk(jobs);
+      await queue.addBulk(jobs);
     } catch (bulkError) {
       // A Redis blip must neither strand these rows as PENDING nor stop the
       // other endpoints being queued. `jobId` makes re-adding safe if the bulk
@@ -364,7 +394,7 @@ export class WebhooksService {
         const delivery = deliveries[index];
         if (!delivery) continue;
         try {
-          await this.webhooksQueue.add(job.name, job.data, job.opts);
+          await queue.add(job.name, job.data, job.opts);
         } catch (addError) {
           delivery.status = WebhookDeliveryStatus.FAILED;
           delivery.errorMessage =
@@ -485,7 +515,7 @@ export class WebhooksService {
 
     // The original job used the delivery id as its jobId, which Bull rejects
     // while that job still exists, so each manual retry gets a fresh one.
-    await this.webhooksQueue.add(
+    await this.requireQueue().add(
       'deliver',
       { deliveryId, correlationId: getCorrelationId() },
       deliveryJobOptions(`${deliveryId}:retry:${Date.now()}`),
@@ -503,17 +533,25 @@ export class WebhooksService {
     deliveries: WebhookDelivery[],
     skipLiveJobs = false,
   ): Promise<number> {
+    if (!this.webhooksQueue) {
+      this.logger.warn(
+        `Webhooks queue unavailable; skipping re-enqueue of ${deliveries.length} delivery(ies)`,
+      );
+      return 0;
+    }
+
+    const queue = this.webhooksQueue;
     let requeued = 0;
     for (const delivery of deliveries) {
       try {
         if (
           skipLiveJobs &&
-          typeof this.webhooksQueue.getJob === 'function' &&
-          (await this.webhooksQueue.getJob(delivery.id))
+          typeof queue.getJob === 'function' &&
+          (await queue.getJob(delivery.id))
         ) {
           continue;
         }
-        await this.webhooksQueue.add(
+        await queue.add(
           'deliver',
           { deliveryId: delivery.id, correlationId: getCorrelationId() },
           deliveryJobOptions(delivery.id),

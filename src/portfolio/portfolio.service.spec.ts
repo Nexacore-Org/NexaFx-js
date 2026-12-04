@@ -1,4 +1,7 @@
-import { BadRequestException } from '@nestjs/common';
+import {
+  BadRequestException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { PortfolioService } from './portfolio.service';
@@ -136,6 +139,43 @@ describe('PortfolioService (#1585)', () => {
       });
 
       expect(snapshotRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('throws UnprocessableEntityException naming the currency when a held currency has no rate', async () => {
+      walletsService.getBalancesForAccount.mockResolvedValue([
+        { currency: 'USD', balance: 50 },
+        { currency: 'NGN', balance: 1000 },
+      ]);
+      exchangeRateService.getRate.mockResolvedValue({ rate: undefined });
+
+      await expect(
+        service.computeRebalancing({
+          userId: 'user-1',
+          targetAllocations: { USD: 1 },
+        }),
+      ).rejects.toThrow(
+        new UnprocessableEntityException(
+          'Missing USD exchange rate for currency: NGN',
+        ),
+      );
+    });
+
+    it('throws UnprocessableEntityException when a target currency has an invalid rate', async () => {
+      walletsService.getBalancesForAccount.mockResolvedValue([
+        { currency: 'USD', balance: 50 },
+      ]);
+      exchangeRateService.getRate.mockResolvedValue({ rate: 0 });
+
+      await expect(
+        service.computeRebalancing({
+          userId: 'user-1',
+          targetAllocations: { USD: 0.5, EUR: 0.5 },
+        }),
+      ).rejects.toThrow(
+        new UnprocessableEntityException(
+          'Missing USD exchange rate for currency: EUR',
+        ),
+      );
     });
   });
 });

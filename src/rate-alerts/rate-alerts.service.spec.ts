@@ -209,4 +209,33 @@ describe('RateAlertsService', () => {
       expect.objectContaining({ rate: 0 }),
     );
   });
+
+  it('skips alerts whose currencyPair has no rate instead of emitting undefined', async () => {
+    repo.find.mockResolvedValue([
+      {
+        id: 'alert-missing-rate',
+        userId: 'user-1',
+        currencyPair: 'EUR/USD',
+        targetRate: 1.1,
+        direction: 'above',
+      },
+      {
+        id: 'alert-valid',
+        userId: 'user-2',
+        currencyPair: 'USD/NGN',
+        targetRate: 1500,
+        direction: 'above',
+      },
+    ]);
+    queryBuilder.execute.mockResolvedValue({ raw: [{ id: 'alert-valid' }] });
+
+    await service.checkThresholds({ 'USD/NGN': 1550 });
+
+    expect(queryBuilder.whereInIds).toHaveBeenCalledWith(['alert-valid']);
+    expect(events.emit).toHaveBeenCalledTimes(1);
+    expect(events.emit).toHaveBeenCalledWith(
+      RateAlertEvent.TRIGGERED,
+      expect.objectContaining({ alertId: 'alert-valid', rate: 1550 }),
+    );
+  });
 });

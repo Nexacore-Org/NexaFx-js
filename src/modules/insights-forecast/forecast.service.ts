@@ -15,7 +15,9 @@ export class ForecastService {
       where: { userId, currency, createdAt: MoreThanOrEqual(new Date(Date.now() - basisDays * DAY_MS)) },
       order: { createdAt: 'ASC' },
     });
-    if (rows.length === 0 || Date.now() - rows[0].createdAt.getTime() < 14 * DAY_MS) {
+    const first = rows[0];
+    const latest = rows.at(-1);
+    if (!first || !latest || Date.now() - first.createdAt.getTime() < 14 * DAY_MS) {
       return { currency, insufficientHistory: true };
     }
     const daily = new Map<string, number>();
@@ -26,7 +28,7 @@ export class ForecastService {
     const nets = [...daily.values()];
     const mean = nets.reduce((a, b) => a + b, 0) / basisDays;
     const std = Math.sqrt(nets.reduce((a, n) => a + (n - mean) ** 2, 0) / nets.length);
-    const currentBalance = Number(rows[rows.length - 1].balanceAfter);
+    const currentBalance = Number(latest.balanceAfter);
     const projectedBalance = currentBalance + mean * horizonDays;
     const band = std * Math.sqrt(horizonDays);
     return { currency, currentBalance, projectedBalance, low: projectedBalance - band, high: projectedBalance + band, basisDays, method: 'linear-average' };

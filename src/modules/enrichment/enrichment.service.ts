@@ -19,7 +19,9 @@ export class EnrichmentService {
   enrich(tx: EnrichmentInput) {
     const text = (tx.description ?? '').toLowerCase();
     const categoryHint =
-      Object.keys(CATEGORY_HINTS).find((k) => CATEGORY_HINTS[k].some((w) => text.includes(w))) ?? 'other';
+      Object.entries(CATEGORY_HINTS).find(([, words]) =>
+        words.some((w) => text.includes(w)),
+      )?.[0] ?? 'other';
     const amount = Number(tx.amount);
     const feeShare = amount > 0 ? Number(tx.fee ?? 0) / amount : 0;
     return { categoryHint, currency: tx.currency, feeShare };
