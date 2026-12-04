@@ -16,6 +16,7 @@ import { RatesGateway } from '../rates/rates.gateway';
 import { ExchangeRateService } from '../fx/exchange-rate.service';
 import { SUPPORTED_EXCHANGE_RATE_PAIRS } from './exchange-rate.constants';
 import { RateAlertsService } from '../rate-alerts/rate-alerts.service';
+import { errorMessage } from '../common/utils/error-message';
 
 const DEFAULT_CACHE_TTL_SECONDS = 60;
 
@@ -47,7 +48,7 @@ export class ExchangeRatesService implements OnModuleInit {
       );
     } catch (error) {
       this.logger.warn(
-        `Unable to seed live rate snapshot at startup: ${error.message}`,
+        `Unable to seed live rate snapshot at startup: ${errorMessage(error)}`,
       );
     }
   }
