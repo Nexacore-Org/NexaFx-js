@@ -34,6 +34,11 @@ export class RateAlertsService {
   async create(userId: string, dto: CreateRateAlertDto): Promise<RateAlert> {
     const currencyPair = this.normalizePair(dto.currencyPair);
     const [base, quote] = currencyPair.split('/');
+    if (!base || !quote) {
+      throw new BadRequestException(
+        `Unsupported currency pair ${dto.currencyPair}`,
+      );
+    }
     this.currencies.validateCurrencyActive(base);
     this.currencies.validateCurrencyActive(quote);
 
@@ -132,11 +137,22 @@ export class RateAlertsService {
       });
       if (alerts.length === 0) continue;
 
+      const eligibleAlerts = alerts.filter((alert) => {
+        if (normalizedRates[alert.currencyPair] === undefined) {
+          this.logger.warn(
+            `Skipping rate alert ${alert.id}: no rate available for ${alert.currencyPair}`,
+          );
+          return false;
+        }
+        return true;
+      });
+      if (eligibleAlerts.length === 0) continue;
+
       const result = await this.alertsRepo
         .createQueryBuilder()
         .update(RateAlertEntity)
         .set({ triggered: true, triggeredAt: () => 'CURRENT_TIMESTAMP' })
-        .whereInIds(alerts.map((alert) => alert.id))
+        .whereInIds(eligibleAlerts.map((alert) => alert.id))
         .andWhere('"triggered" = false')
         .andWhere('"isActive" = true')
         .returning(['id'])
@@ -145,11 +161,17 @@ export class RateAlertsService {
       const rows = (Array.isArray(result.raw) ? result.raw : []) as Array<{
         id: string;
       }>;
-      const byId = new Map(alerts.map((alert) => [alert.id, alert]));
+      const byId = new Map(eligibleAlerts.map((alert) => [alert.id, alert]));
       for (const row of rows) {
         const alert = byId.get(row.id);
         if (!alert) continue;
         const rate = normalizedRates[alert.currencyPair];
+        if (rate === undefined) {
+          this.logger.warn(
+            `Skipping rate alert ${alert.id}: no rate available for ${alert.currencyPair}`,
+          );
+          continue;
+        }
         const event: RateAlertTriggeredEvent = {
           alertId: alert.id,
           userId: alert.userId,
