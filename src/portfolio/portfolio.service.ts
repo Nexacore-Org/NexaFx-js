@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import Big from 'big.js';
@@ -67,7 +71,23 @@ export class PortfolioService {
 
   private async getUsdRate(currency: string): Promise<number> {
     if (currency === 'USD') return 1;
-    const { rate } = await this.exchangeRateService.getRate(currency, 'USD');
+    const result = await this.exchangeRateService.getRate(currency, 'USD');
+    const rate = result?.rate;
+    if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0) {
+      throw new UnprocessableEntityException(
+        `Missing USD exchange rate for currency: ${currency}`,
+      );
+    }
+    return rate;
+  }
+
+  private requireRate(rates: Record<string, number>, currency: string): number {
+    const rate = rates[currency];
+    if (rate === undefined || !Number.isFinite(rate) || rate <= 0) {
+      throw new UnprocessableEntityException(
+        `Missing USD exchange rate for currency: ${currency}`,
+      );
+    }
     return rate;
   }
 
@@ -103,7 +123,8 @@ export class PortfolioService {
     const holdingsUsd: Record<string, number> = {};
     let totalValueUsd = 0;
     for (const [currency, amount] of Object.entries(holdings)) {
-      const usdAmount = Big(amount).times(rates[currency]).toNumber();
+      const rate = this.requireRate(rates, currency);
+      const usdAmount = Big(amount).times(rate).toNumber();
       holdingsUsd[currency] = usdAmount;
       totalValueUsd = Big(totalValueUsd).plus(usdAmount).toNumber();
     }
@@ -123,7 +144,7 @@ export class PortfolioService {
         .minus(currentAmountUsd)
         .toNumber();
 
-      const rate = rates[currency];
+      const rate = this.requireRate(rates, currency);
       const targetAmount = Big(targetAmountUsd).div(rate).toNumber();
       const difference = Big(targetAmount).minus(currentAmount).toNumber();
 
