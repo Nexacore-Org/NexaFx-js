@@ -509,3 +509,13 @@ describe('validateEnv production network safety (issues #1540, #1541)', () => {
     ).not.toThrow();
   });
 });
+
+  it('refuses DISABLE_BULL=true in production', () => {
+    expect(() =>
+      validateEnv({
+        ...PROD,
+        ALLOWED_ORIGINS: 'https://app.nexafx.io',
+        DISABLE_BULL: 'true',
+      }),
+    ).toThrow(/DISABLE_BULL/);
+  });
