@@ -197,6 +197,14 @@ export class AuthService {
     }
   }
 
+  async changePassword(userId: string, currentPassword: string, newPasswordHash: string): Promise<void> {
+    const user = await this.userRepository.findOne({ where: { id: userId, deletedAt: IsNull() } });
+    if (!user) throw new BadRequestException('User not found');
+    const ok = await bcrypt.compare(currentPassword, user.passwordHash);
+    if (!ok) throw new BadRequestException('Current password is incorrect');
+    await this.userRepository.update(user.id, { passwordHash: newPasswordHash });
+  }
+
   async sendEmailVerification(userId: string, email: string): Promise<void> {
     const rawToken = crypto.randomBytes(32).toString('hex');
     const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');

@@ -73,6 +73,15 @@ class ResendVerificationDto {
   email: string;
 }
 
+class ChangePasswordDto {
+  @IsString()
+  currentPassword: string;
+
+  @IsString()
+  @MinLength(8)
+  newPasswordHash: string;
+}
+
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
@@ -151,5 +160,11 @@ export class AuthController {
   async resendVerification(@Body(ValidationPipe) dto: ResendVerificationDto) {
     await this.authService.resendVerification(dto.email);
     return { message: 'If that email exists, a verification link has been sent.' };
+  }
+
+  @Post('change-password')
+  async changePassword(@Body(ValidationPipe) dto: ChangePasswordDto, @Query('userId') userId: string) {
+    await this.authService.changePassword(userId, dto.currentPassword, dto.newPasswordHash);
+    return { message: 'Password changed successfully.' };
   }
 }
