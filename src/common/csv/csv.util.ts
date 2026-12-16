@@ -10,7 +10,15 @@
  */
 const FORMULA_TRIGGER = /^[=+\-@\t\r]/;
 
-export type CsvValue = string | number | boolean | bigint | Date | null | undefined;
+export type CsvValue =
+  | string
+  | number
+  | boolean
+  | bigint
+  | Date
+  | object
+  | null
+  | undefined;
 
 export function toCsvCell(value: CsvValue): string {
   if (value === null || value === undefined) return '';
@@ -25,6 +33,8 @@ export function toCsvCell(value: CsvValue): string {
   } else if (typeof value === 'bigint') {
     text = value.toString();
     isNumeric = true;
+  } else if (typeof value === 'object') {
+    text = JSON.stringify(value);
   } else {
     text = String(value);
   }
