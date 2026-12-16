@@ -372,6 +372,16 @@ export class AuthService {
     });
   }
 
+
+  async changePassword(userId: string, currentPassword: string, newPassword: string): Promise<void> {
+    const user = await this.usersService.findById(userId);
+    if (!user) throw new UnauthorizedException('User not found');
+    const ok = await this.passwordService.verify(currentPassword, user.passwordHash);
+    if (!ok) throw new UnauthorizedException('Current password is incorrect');
+    const newHash = await this.passwordService.hash(newPassword);
+    await this.usersService.updatePassword(user.id, newHash);
+  }
+
   private issueToken(userId: string, email: string, role: string, tokenVersion = 0, sid?: string) {
   private issueToken(
     userId: string,

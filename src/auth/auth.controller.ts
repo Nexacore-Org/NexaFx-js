@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Headers, HttpCode, HttpStatus, Ip, Post } from '@nestjs/common';
+import { IsString, MinLength } from 'class-validator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import {
   ApiBadRequestResponse,
@@ -30,6 +31,15 @@ import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { LogoutDto, RefreshTokenDto } from './dto/refresh-token.dto';
 
+
+class ChangePasswordDto {
+  @IsString()
+  currentPassword: string;
+
+  @IsString()
+  @MinLength(8)
+  newPassword: string;
+}
 @ApiTags('auth')
 @ApiBadRequestResponse({ description: 'Validation failed' })
 @ApiTooManyRequestsResponse({ description: 'Rate limit exceeded' })
@@ -134,4 +144,18 @@ export class AuthController {
   resetPassword(@Body() dto: ResetPasswordDto) {
     return this.passwordResetFlow.resetPassword(dto.token, dto.newPassword);
   }
+  @Post('change-password')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Change password after verifying the current one' })
+  @ApiOkResponse({ description: 'Password changed successfully' })
+  @ApiBadRequestResponse({ description: 'Current password incorrect or user not found' })
+  async changePassword(
+    @CurrentUser('id') userId: string,
+    @Body() dto: ChangePasswordDto,
+  ) {
+    await this.authService.changePassword(userId, dto.currentPassword, dto.newPassword);
+    return { message: 'Password changed successfully.' };
+  }
+
 }
