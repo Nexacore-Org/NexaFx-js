@@ -15,8 +15,10 @@ export interface TransactionsServiceDeps {
   events: Ctor[8];
   limits: Ctor[9];
   fees: Ctor[10];
-  deactivation: Ctor[11];
-  terms: Ctor[12];
+  exchangeRate: Ctor[11];
+  deactivation: Ctor[12];
+  terms: Ctor[13];
+  accountFreeze: Ctor[14];
 }
 
 /**
@@ -31,7 +33,9 @@ export function makeTransactionsService(
   const d = (key: keyof TransactionsServiceDeps, fallback: unknown) =>
     (key in overrides ? overrides[key] : fallback) as never;
 
-  return new TransactionsService(
+  // `Required` fixes the tuple length, so adding or removing a constructor
+  // parameter stops this from compiling until the list is updated.
+  const args: Required<Ctor> = [
     d('txRepo', {}),
     d('dataSource', {}),
     d('wallets', {}),
@@ -43,7 +47,10 @@ export function makeTransactionsService(
     d('events', { emit: () => true }),
     d('limits', { check: () => Promise.resolve(0), release: () => Promise.resolve() }),
     d('fees', { calculateFee: () => ({ feeAmount: 0, reason: 'none' }) }),
+    d('exchangeRate', { getRate: () => Promise.resolve({ rate: 1 }) }),
     d('deactivation', { isUserDeactivated: () => Promise.resolve(false) }),
     d('terms', { ensureAccepted: () => Promise.resolve() }),
-  );
+    d('accountFreeze', { assertNotFrozen: () => Promise.resolve() }),
+  ];
+  return new TransactionsService(...args);
 }

@@ -63,6 +63,22 @@ describe('BulkPaymentsService (#1585)', () => {
       save: jest.fn(async (value) => ({ id: 'tx-1', ...value })),
     };
     eventEmitter = { emit: jest.fn() };
+    // Stand-in for a database transaction: writes are routed to the repo mocks.
+    const manager = {
+      save: jest.fn(async (value: any) =>
+        Array.isArray(value)
+          ? bulkPaymentItemRepo.save(value)
+          : 'totalCount' in value
+            ? bulkPaymentRepo.save(value)
+            : transactionRepo.save(value),
+      ),
+      update: jest.fn(async (_entity: unknown, where: any, patch: unknown) =>
+        bulkPaymentItemRepo.update(typeof where === 'string' ? where : where.id, patch),
+      ),
+    };
+    Object.assign(bulkPaymentRepo, {
+      manager: { transaction: jest.fn((cb: (m: typeof manager) => unknown) => cb(manager)) },
+    });
     accountFreezeService = {
       assertNotFrozen: jest.fn().mockResolvedValue(undefined),
       isAccountFrozen: jest.fn().mockResolvedValue(false),
@@ -196,6 +212,24 @@ describe('BulkPaymentsService (#1585)', () => {
         status: 'failed',
       });
       expect(bulkPaymentItemRepo.find).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('resume after restart', () => {
+    it('skips items that were already paid', async () => {
+      bulkPaymentRepo.findOne.mockResolvedValue(batch);
+      bulkPaymentItemRepo.find.mockResolvedValue([
+        { id: 'item-1', amount: 10, recipientAddress: 'gaddr-1', status: 'success' },
+        { id: 'item-2', amount: 5, recipientAddress: 'gaddr-2', status: 'pending' },
+      ]);
+
+      await service.processBulkPayment('bp-1');
+
+      expect(transactionRepo.save).toHaveBeenCalledTimes(1);
+      expect(bulkPaymentRepo.update).toHaveBeenLastCalledWith(
+        'bp-1',
+        expect.objectContaining({ status: 'completed', successCount: 2 }),
+      );
     });
   });
 

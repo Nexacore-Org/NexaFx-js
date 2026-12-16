@@ -1,9 +1,6 @@
 import { toCsv, toCsvCell, toCsvRow } from './csv.util';
-import { TransactionsService } from '../../transactions/transactions.service';
+import { makeTransactionsService } from '../../transactions/testing/transactions-service.factory';
 
-// Only findHistory is exercised (and mocked), so every constructor argument can be inert.
-const makeTransactionsService = () =>
-  new TransactionsService(...(Array.from({ length: 13 }, () => ({})) as ConstructorParameters<typeof TransactionsService>));
 
 /** A small RFC 4180 parser, so tests prove values round-trip rather than just matching strings. */
 function parseCsv(text: string): string[][] {
