@@ -6,10 +6,7 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
   Generated,
-  ManyToOne,
-  JoinColumn,
 } from 'typeorm';
-import { TransactionCategoryEntity } from './transaction-category.entity';
 
 @Entity('wallet_transactions')
 @Index('idx_transactions_status', ['status'])
@@ -65,10 +62,6 @@ export class TransactionEntity {
 
   @Column({ type: 'uuid', nullable: true })
   categoryId?: string;
-
-  @ManyToOne(() => TransactionCategoryEntity, { onDelete: 'SET NULL' })
-  @JoinColumn({ name: 'categoryId' })
-  category?: TransactionCategoryEntity;
 
   @Column({ type: 'int', default: 0 })
   riskScore: number;

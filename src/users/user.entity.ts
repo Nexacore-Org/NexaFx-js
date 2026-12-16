@@ -49,6 +49,10 @@ export class User {
   @Column({ type: 'simple-enum', enum: UserRole, default: UserRole.USER })
   role!: UserRole;
 
+  /** Added by the AddUserKycTier1752400000000 migration. */
+  @Column({ type: 'varchar', length: 20, default: KycTier.NONE })
+  kycTier!: KycTier;
+
   @Column({ default: false })
   isEmailVerified!: boolean;
 
