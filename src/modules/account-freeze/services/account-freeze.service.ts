@@ -112,6 +112,13 @@ export class AccountFreezeService {
   }
 
   async unfreezeAccount(userId: string, unfrozenBy: string, notes?: string): Promise<AccountFreezeEntity> {
+    if (!unfrozenBy) {
+      throw new UnauthorizedException('An authenticated admin is required to unfreeze an account');
+    }
+    if (userId === unfrozenBy) {
+      throw new ForbiddenException('Admins cannot unfreeze their own account');
+    }
+
     const activeFreeze = await this.freezeRepo.findOne({
       where: { userId, isActive: true },
     });
@@ -120,12 +127,17 @@ export class AccountFreezeService {
       throw new NotFoundException('No active freeze found for this account');
     }
 
+    const trimmedReason = (notes ?? '').trim();
+    if (trimmedReason.length < 5) {
+      throw new ConflictException('Unfreeze reason is required');
+    }
+
     activeFreeze.isActive = false;
     activeFreeze.unfrozenBy = unfrozenBy;
     activeFreeze.unfrozenAt = new Date();
-    if (notes) {
-      activeFreeze.notes = notes;
-    }
+    activeFreeze.notes = [activeFreeze.notes, `Unfreeze reason: ${trimmedReason}`]
+      .filter((v): v is string => !!v && v.trim().length > 0)
+      .join('\n');
 
     const saved = await this.freezeRepo.save(activeFreeze);
 
