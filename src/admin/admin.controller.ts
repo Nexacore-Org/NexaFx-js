@@ -1,3 +1,5 @@
+import { ApiOkResponse } from '@nestjs/swagger';
+import { AdminUserViewDto } from './dto/admin-user-view.dto';
 import { CacheInterceptor, CacheTTL, CacheKey } from '@nestjs/cache-manager';
 import {
   BadRequestException,
@@ -115,6 +117,7 @@ export class AdminController {
 
   @UseGuards(JwtAuthGuard, AdminRoleGuard, IpAllowlistGuard)
   @Patch('users/:id/status')
+  @ApiOkResponse({ type: AdminUserViewDto })
   updateUserStatus(
     @Param('id') id: string,
     @Body() dto: UpdateUserStatusDto,
@@ -137,6 +140,7 @@ export class AdminController {
 
   @UseGuards(JwtAuthGuard, AdminRoleGuard, IpAllowlistGuard)
   @Patch('users/:id/role')
+  @ApiOkResponse({ type: AdminUserViewDto })
   updateUserRole(
     @Param('id') id: string,
     @Body() dto: UpdateUserRoleDto,

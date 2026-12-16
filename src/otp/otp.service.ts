@@ -38,6 +38,11 @@ export class OtpService {
 
   private readonly secret: string;
 
+  /** False while the FEATURE_TWO_FA kill switch is off. */
+  isTwoFactorEnabled(): boolean {
+    return this.flags ? this.flags.isEnabled(FeatureFlag.TWO_FA) : true;
+  }
+
   private assertTwoFactorEnabled(purpose: OtpPurpose): void {
     if (
       purpose === OtpPurpose.TWO_FA &&

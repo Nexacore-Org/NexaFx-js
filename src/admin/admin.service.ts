@@ -1,3 +1,4 @@
+import { AdminUserViewDto, toAdminUserView } from './dto/admin-user-view.dto';
 import { AuditAction } from '../modules/admin-audit/audit-actions';
 import {
   Injectable,
@@ -528,7 +529,7 @@ export class AdminService implements OnModuleInit {
     adminUserId: string,
     reason?: string,
     manager?: EntityManager,
-  ): Promise<User> {
+  ): Promise<AdminUserViewDto> {
     const work = async (repo: Repository<User>) => {
       const user = await repo.findOne({ where: { id: targetUserId } });
       if (!user) {
@@ -579,7 +580,7 @@ export class AdminService implements OnModuleInit {
       reason,
     });
 
-    return updated;
+    return toAdminUserView(updated);
   }
 
   async updateUserRole(
@@ -587,7 +588,7 @@ export class AdminService implements OnModuleInit {
     newRole: UserRole,
     adminUserId: string,
     reason?: string,
-  ): Promise<User> {
+  ): Promise<AdminUserViewDto> {
     if (!reason || reason.trim().length < 5) {
       throw new BadRequestException(
         'A reason of at least 5 characters is required for role changes',
@@ -634,7 +635,7 @@ export class AdminService implements OnModuleInit {
       reason,
     });
 
-    return updated;
+    return toAdminUserView(updated);
   }
 
   /** Lifetime of an impersonation session; there is no revoke endpoint, the TTL is the limit. */

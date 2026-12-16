@@ -535,11 +535,6 @@ export const envSchema = z.object({
   // ============================================
   // Exchange-rate cache TTLs (seconds)
   // ============================================
-  EXCHANGE_RATES_CACHE_TTL_SECONDS: z
-    .string()
-    .transform(Number)
-    .pipe(z.number().int().positive())
-    .default(() => 60),
   EXCHANGE_RATE_CACHE_TTL: z
     .string()
     .transform(Number)
