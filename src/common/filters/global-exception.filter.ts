@@ -1,17 +1,26 @@
 import { ExceptionFilter, Catch, ArgumentsHost, HttpException, HttpStatus } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { Logger } from '@nestjs/common';
+import { QueryFailedError } from 'typeorm';
+import { REDACTED, isSensitiveField, maskBody, redactUrl } from '../utils/redact';
+import { REDACTED, isSensitiveField, maskBody } from '../utils/redact';
+import { getCorrelationId } from '../middleware/correlation-id.storage';
 
-const SENSITIVE_FIELDS = new Set(['password', 'otp', 'totpCode', 'secretKey']);
+export { REDACTED, isSensitiveField };
 
-function maskBody(body: unknown): unknown {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return body;
-  const masked: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
-    masked[key] = SENSITIVE_FIELDS.has(key) ? '[REDACTED]' : value;
-  }
-  return masked;
-}
+/**
+ * Machine-readable fields an HttpException may deliberately carry to the
+ * client (e.g. `{ requiresAction: 'accept_terms', version }`). Anything else in
+ * an exception payload is dropped.
+ */
+export const PASSTHROUGH_FIELDS = ['requiresAction', 'version', 'submissionId', 'errors', 'code'] as const;
+
+/** Postgres error codes that are the caller's fault. SQL text is never forwarded. */
+const DB_ERRORS: Record<string, { status: number; message: string }> = {
+  '23505': { status: HttpStatus.CONFLICT, message: 'Resource already exists' },
+  '23503': { status: HttpStatus.CONFLICT, message: 'Related resource conflict' },
+  '22P02': { status: HttpStatus.BAD_REQUEST, message: 'Invalid input syntax' },
+};
 
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
@@ -28,6 +37,9 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     if (exception instanceof HttpException) {
       status = exception.getStatus();
       message = exception.getResponse();
+    } else if (exception instanceof QueryFailedError && this.dbErrorOf(exception)) {
+      ({ status, message } = this.dbErrorOf(exception)!);
+      this.logger.warn(`Database constraint error: ${exception.message}`);
     } else {
       status = HttpStatus.INTERNAL_SERVER_ERROR;
       message = 'Internal server error';
@@ -36,11 +48,12 @@ export class GlobalExceptionFilter implements ExceptionFilter {
 
     const logPayload = {
       method: request.method,
-      path: request.url,
+      path: redactUrl(request.url),
+      query: maskBody(request.query),
       body: maskBody(request.body),
       error: typeof message === 'string' ? message : (message as Record<string, unknown>).message ?? 'Error',
-      correlationId: (request.headers['x-correlation-id'] as string) ?? undefined,
-      userId: (request as Request & { user?: { id?: string } }).user?.id ?? undefined,
+      correlationId: (request.headers['x-correlation-id'] as string) ?? getCorrelationId(),
+      userId: this.userIdOf(request),
     };
 
     if (status >= 500) {
@@ -49,13 +62,54 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       this.logger.warn(logPayload);
     }
 
-    const errorResponse = {
+    const correlationId = (request.headers['x-correlation-id'] as string) ?? getCorrelationId();
+    const errorResponse: Record<string, unknown> = {
       statusCode: status,
-      message: typeof message === 'string' ? message : (message as Record<string, unknown>).message || 'Error',
+      message: this.messageOf(message),
       timestamp: new Date().toISOString(),
-      path: request.url,
+      // Never echo query-string credentials (export download tokens, reset tokens) back to the client.
+      path: redactUrl(request.url),
     };
 
+    // Client errors may carry Nest's `error` label and an allow-listed set of
+    // structured fields. Server errors stay generic: nothing from the exception
+    // payload is forwarded.
+    if (status < 500 && exception instanceof HttpException && typeof message === 'object' && message !== null) {
+      const payload = message as Record<string, unknown>;
+      if (typeof payload.error === 'string') {
+        errorResponse.error = payload.error;
+      }
+      for (const field of PASSTHROUGH_FIELDS) {
+        if (payload[field] !== undefined) {
+          errorResponse[field] = payload[field];
+        }
+      }
+    }
+
+    if (correlationId) {
+      errorResponse.correlationId = correlationId;
+    }
+
     response.status(status).json(errorResponse);
+  }
+
+  private dbErrorOf(error: QueryFailedError) {
+    const code = (error.driverError as { code?: string } | undefined)?.code;
+    return code ? DB_ERRORS[code] : undefined;
+  }
+
+  /** Resolve a client-safe message; ValidationPipe array messages are kept as arrays. */
+  private messageOf(message: string | object): string | string[] {
+    if (typeof message === 'string') return message;
+    const inner = (message as Record<string, unknown>).message;
+    if (Array.isArray(inner)) return inner.map(String);
+    if (typeof inner === 'string' && inner.length > 0) return inner;
+    return 'Error';
+  }
+
+  /** The global guard sets `request.user.id` (and `sub`); accept either. */
+  private userIdOf(request: Request): string | undefined {
+    const user = (request as Request & { user?: { id?: string; sub?: string } }).user;
+    return user?.id ?? user?.sub ?? undefined;
   }
 }

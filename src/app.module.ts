@@ -7,6 +7,7 @@ import {
   RequestMethod,
 } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
+import { ImpersonationGuard } from './auth/impersonation.guard';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ConfigService } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
@@ -16,79 +17,69 @@ import { redisStore } from 'cache-manager-redis-store';
 import { LoggerModule } from 'nestjs-pino';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
-import { AnalyticsModule } from './modules/analytics/analytics.module';
-import { HealthModule as ModulesHealthModule } from './modules/health/health.module';
-import { RpcHealthModule } from './modules/rpc-health/rpc-health.module';
-import { FeatureFlagsModule } from './modules/feature-flags/feature-flags.module';
 import { RateLimitModule } from './modules/rate-limit/rate-limit.module';
-import { AdminAuditModule } from './modules/admin-audit/admin-audit.module';
-import { StrategyOptimizerModule } from './modules/strategy-optimizer/strategy-optimizer.module';
-import { RiskEngineModule } from './modules/risk-engine/risk-engine.module';
-import { AdminModule } from './modules/admin/admin.module';
-import { AuthModule } from './modules/auth/auth.module';
-import { UsersModule } from './modules/users/users.module';
+import { AdminModule } from './admin/admin.module';
+// NOTE: './modules/users/users.module' does not exist; the only UsersModule is at
+// './users/users.module', imported below as UpstreamUsersModule.
+// NOTE: every relative import below must resolve to a file on disk - `npm run
+// check:app-module-imports` enforces this in CI. Modules that were imported here but never
+// committed are listed under "Deferred modules" in docs/architecture.md.
 import { SessionsModule } from './modules/sessions/sessions.module';
-import { TransactionsModule } from './modules/transactions/transactions.module';
-import { EnrichmentModule } from './modules/enrichment/enrichment.module';
-import { NotificationsModule } from './modules/notifications/notifications.module';
-import { NotificationsModule as WebSocketNotificationsModule } from './web-sockets/notifications.module';
-import { ReconciliationModule } from './modules/reconciliation/reconciliation.module';
-import { RetryModule } from './modules/retry/retry.module';
-import { ExperimentsModule } from './modules/experiments/experiments.module';
-import { FeesModule } from './modules/fee/fee.module';
-import { TransactionRiskModule } from './modules/transaction-risk/transaction-risk.module';
-import { WebhooksModule } from './modules/webhooks/webhooks.module';
-import { SecretsModule } from './modules/secrets/secrets.module';
-import { DataArchiveModule } from './modules/data-archive/data-archive.module';
+import { WebhooksModule } from './webhooks/webhooks.module';
 import { IdempotencyModule } from './idempotency/idempotency.module';
-import { GoalsModule } from './goals/goal.module';
-import { AnnouncementsModule } from './announcement/announcement.module';
-import { ComplianceModule } from './compliance-evidence/compliance.module';
-import { LedgerModule } from './double-entry-ledger/ledger.module';
-import { VersioningModule } from './versioning/versioning.module';
-import { InsightsModule } from './exxagerated/exxagerated.module';
+import { LedgerModule } from './ledger/ledger.module';
 import { AccountFreezeModule } from './modules/account-freeze/account-freeze.module';
 import { StellarFederationModule } from './modules/stellar-federation/stellar-federation.module';
 import { ApiKeysModule } from './modules/api-keys/api-keys.module';
+import { ApiKeyAuthGuard } from './modules/api-keys/guards/api-key-auth.guard';
 import { ExportModule } from './modules/export/export.module';
-import { InsightsForecastModule } from './modules/insights/insights-forecast.module';
-import { ReferralsModule } from './modules/referrals/referrals.module';
-import { KycModule } from './modules/kyc/kyc.module';
-import { WalletsModule as ModulesWalletsModule } from './modules/wallets/wallets.module';
-import { ScheduledTransactionsModule } from './modules/scheduled-transactions/scheduled-transactions.module';
-import { SubscriptionsModule } from './modules/subscriptions/subscriptions.module';
-import { CardsModule } from './modules/cards/cards.module';
-import { FxModule } from './modules/fx/fx.module';
-import { BankingModule } from './banking/banking.module';
-import { LoyaltyModule } from './loyalty-point/loyalty.module';
-import { DisputesModule as ModulesDisputesModule } from './modules/disputes/disputes.module';
-import { BlockchainModule } from './modules/blockchain/blockchain.module';
-import { CacheModule as ModulesCacheModule } from './modules/cache/cache.module';
-import { MailModule } from './modules/mail/mail.module';
-import { TransactionApprovalModule } from './multi-signature-approval/transaction-approval.module';
+import { KycModule } from './kyc/kyc.module';
+import { FxModule } from './fx/fx.module';
 import { SpendingModule } from './spending/spending.module';
 import { FeeTiersModule } from './fee-tiers/fee-tiers.module';
 import { AuditModule } from './audit/audit.module';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
+import { RolesGuard } from './auth/guards/roles.guard';
+import { TokenVersionGuard } from './auth/token-version.guard';
+import { AuthModule as CoreAuthModule } from './auth/auth.module';
 import { ConfigModule } from './config/config.module';
 import { Configuration } from './config/configuration';
 import { CurrenciesModule } from './currencies/currencies.module';
 import { HealthModule } from './health/health.module';
-import { MailModule as UpstreamMailModule, MailQueueModule } from './mail/mail.module';
-import { NotificationQueueModule } from './notification/notification.module';
+import {
+  MailModule as UpstreamMailModule,
+  MailQueueModule,
+} from './mail/mail.module';
 import { TermsModule } from './terms/terms.module';
+import { StatementsModule } from './statements/statements.module';
 import { TransactionQueueModule } from './transaction/transaction.module';
 import { RateAlertHistoryModule } from './rate-alerts/history/rate-alert-history.module';
+import { RateAlertsModule } from './rate-alerts/rate-alerts.module';
 import { ScheduledReportsModule } from './scheduled-reports/scheduled-reports.module';
 import { PortfolioModule } from './portfolio/portfolio.module';
-import { UsersModule } from './users/users.module';
+import { UsersModule as UpstreamUsersModule } from './users/users.module';
+import { EscrowModule } from './modules/escrow/escrow.module';
+import { TransactionApprovalModule } from './multi-signature-approval/multi-signature-approval.module';
+import { FeatureFlagsModule } from './modules/feature-flags/feature-flags.module';
+import { FeatureFlagGuard } from './modules/feature-flags/feature-flag.guard';
+import { ObservabilityModule } from './observability/observability.module';
 import { WalletsModule } from './wallet/wallets.module';
 import { ReconciliationModule as UpstreamReconciliationModule } from './reconciliation/reconciliation.module';
 import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module';
 import { BulkPaymentsModule } from './bulk-payments/bulk-payments.module';
 import { ScheduledJobsModule } from './scheduled-jobs/scheduled-jobs.module';
+// DisputesModule is registered once here; the duplicate import that appeared
+// in an earlier merge (tracked as issue #1302) has been removed.
 import { DisputesModule } from './disputes/disputes.module';
 import { MetricsModule } from './metrics/metrics.module';
+import { AdminAuditModule } from './modules/admin-audit/admin-audit.module';
+import { AccountClosureModule } from './users/account-closure.module';
+import { correlationPinoOptions } from './common/logging/correlation-pino';
+import { CorrelationIdMiddleware } from './common/middleware/correlation-id.middleware';
+import { TimeoutMiddleware } from './common/middleware/timeout.middleware';
+import { buildTestDatabaseOptions } from './config/test-database-options';
+import { LocksModule } from './common/locks/locks.module';
+import { buildPinoHttpOptions } from './config/logger.config';
 import { RatesModule } from './rates/rates.module';
 import { StellarModule } from './stellar/stellar.module';
 import { EndpointRateLimitModule } from './modules/endpoint-rate-limit/endpoint-rate-limit.module';
@@ -96,24 +87,30 @@ import { UserDeactivationModule } from './modules/user-deactivation/user-deactiv
 import { FeeAuditModule } from './modules/fee-audit/fee-audit.module';
 import { ActivityFeedModule } from './activity-feed/activity-feed.module';
 import { NotificationPreferencesModule } from './notification-preferences/notification-preferences.module';
+import { NotificationsModule as ConsolidatedNotificationsModule } from './notifications/notifications.module';
 import { ReferralModule } from './referral/referral.module';
+import { FeeRevenueModule } from './reports/fee-revenue.module';
 import { AmlModule } from './aml/aml.module';
-import { EscrowModule } from './modules/escrow/escrow.module';
-import { SplitPaymentsModule } from './modules/split-payments/split-payments.module';
 import { SupportTicketsModule } from './modules/support-tickets/support-tickets.module';
 import { FeeReportsModule } from './modules/fee-reports/fee-reports.module';
 import { WalletHistoryModule } from './modules/wallet-history/wallet-history.module';
 import { KycTiersModule } from './modules/kyc-tiers/kyc-tiers.module';
+import { AppGraphQLModule } from './graphql/graphql.module';
+import { QueuesModule } from './queues/queues.module';
+import {
+  QUEUE_NAMES,
+  getDefaultJobOptions,
+  isBullEnabled,
+} from './queues/queue.constants';
 
-const enableBull =
-  process.env.NODE_ENV !== 'test' && process.env.DISABLE_BULL !== 'true';
+const enableBull = isBullEnabled();
 
 async function createCacheOptions(configService: ConfigService<Configuration>) {
   const redis = configService.get<Configuration['redis']>('redis');
   const cache = configService.get<Configuration['cache']>('cache');
 
   if (!redis || !cache) {
-    return { ttl: 60 };
+    return { ttl: 60_000 }; // cache-manager v7 expects milliseconds (issue #1408)
   }
 
   try {
@@ -130,28 +127,34 @@ async function createCacheOptions(configService: ConfigService<Configuration>) {
           },
         },
         password: redis.password,
-        ttl: cache.defaultTtlSeconds,
+        ttl: cache.defaultTtlSeconds * 1000,
       }),
     };
   } catch {
     return {
-      ttl: cache.defaultTtlSeconds,
+      ttl: cache.defaultTtlSeconds * 1000,
     };
   }
 }
 
 @Module({
   imports: [
+    ObservabilityModule,
     ConfigModule,
+    AdminAuditModule,
+    AccountClosureModule,
     LoggerModule.forRoot({
       pinoHttp: {
         level: process.env.LOG_LEVEL || 'info',
+        ...correlationPinoOptions,
         transport:
           process.env.NODE_ENV !== 'production'
             ? { target: 'pino-pretty', options: { singleLine: true } }
             : undefined,
       },
     }),
+    LocksModule,
+    LoggerModule.forRoot({ pinoHttp: buildPinoHttpOptions() }),
     CacheModule.registerAsync({
       isGlobal: true,
       imports: [ConfigModule],
@@ -166,13 +169,8 @@ async function createCacheOptions(configService: ConfigService<Configuration>) {
           configService.get<Configuration['database']>('database');
 
         if (process.env.NODE_ENV === 'test') {
-          return {
-            type: 'better-sqlite3' as const,
-            database: ':memory:',
-            autoLoadEntities: true,
-            synchronize: true,
-            dropSchema: true,
-          };
+          // Throws unless the target is an explicitly named *_test database (issue #1545).
+          return buildTestDatabaseOptions();
         }
 
         return {
@@ -182,6 +180,7 @@ async function createCacheOptions(configService: ConfigService<Configuration>) {
           username: database?.username,
           password: database?.password,
           database: database?.database,
+          ssl: database?.ssl,
           autoLoadEntities: true,
           synchronize: false,
           retryAttempts: 10,
@@ -229,134 +228,118 @@ async function createCacheOptions(configService: ConfigService<Configuration>) {
                     return Math.min(1000 * 2 ** attempts, 30_000);
                   },
                 },
-                defaultJobOptions: {
-                  attempts: 3,
-                  backoff: {
-                    type: 'exponential',
-                    delay: 2000,
-                  },
-                  removeOnComplete: true,
-                  removeOnFail: true,
-                },
+                defaultJobOptions: getDefaultJobOptions(),
               };
             },
           }),
-          BullModule.registerQueue({ name: 'default' }),
+          BullModule.registerQueue({
+            name: QUEUE_NAMES.DEFAULT,
+            defaultJobOptions: getDefaultJobOptions(),
+          }),
           MailQueueModule,
-          NotificationQueueModule,
           TransactionQueueModule,
+          QueuesModule,
         ]
       : []),
-    ModulesHealthModule,
     HealthModule,
-    UsersModule,
     UpstreamUsersModule,
-    AuditModule,
-    MailModule,
-    UpstreamMailModule,
+    EscrowModule,
     TransactionApprovalModule,
+    FeatureFlagsModule,
+    AuditModule,
+    UpstreamMailModule,
     SpendingModule,
     FeeTiersModule,
     WalletsModule,
-    ScheduledTransactionsModule,
     ExchangeRatesModule,
     BulkPaymentsModule,
     DisputesModule,
     CurrenciesModule,
     TermsModule,
-    AuthModule,
+    StatementsModule,
+    CoreAuthModule,
     RateAlertHistoryModule,
+    RateAlertsModule,
     ScheduledReportsModule,
     PortfolioModule,
-    ReconciliationModule,
-    RetryModule,
-    ExperimentsModule,
-    FeesModule,
-    TransactionRiskModule,
     WebhooksModule,
-    SecretsModule,
-    DataArchiveModule,
     IdempotencyModule,
-    GoalsModule,
-    AnnouncementsModule,
-    ComplianceModule,
     LedgerModule,
-    VersioningModule,
-    InsightsModule,
     AccountFreezeModule,
     StellarFederationModule,
     ApiKeysModule,
     ExportModule,
     UpstreamReconciliationModule,
     ScheduledJobsModule,
-    ModulesDisputesModule,
     MetricsModule,
     StellarModule,
     RatesModule,
-    ScheduledTransactionsModule,
     EndpointRateLimitModule,
     UserDeactivationModule,
     FeeAuditModule,
     ActivityFeedModule,
     NotificationPreferencesModule,
+    ConsolidatedNotificationsModule,
     ReferralModule,
+    FeeRevenueModule,
     AmlModule,
-    ModulesWalletsModule,
-    ModulesCacheModule,
     AdminModule,
-    AnalyticsModule,
-    RpcHealthModule,
-    FeatureFlagsModule,
     RateLimitModule,
-    AdminAuditModule,
-    StrategyOptimizerModule,
-    RiskEngineModule,
     SessionsModule,
-    TransactionsModule,
-    EnrichmentModule,
-    NotificationsModule,
-    WebSocketNotificationsModule,
-    RetryModule,
-    ExperimentsModule,
-    FeesModule,
-    TransactionRiskModule,
-    WebhooksModule,
-    SecretsModule,
-    DataArchiveModule,
-    IdempotencyModule,
-    GoalsModule,
-    AnnouncementsModule,
-    ComplianceModule,
-    LedgerModule,
-    VersioningModule,
-    InsightsModule,
-    InsightsForecastModule,
-    ReferralsModule,
     KycModule,
-    EscrowModule,
-    SplitPaymentsModule,
-    ScheduledTransactionsModule,
     SupportTicketsModule,
     FeeReportsModule,
     WalletHistoryModule,
     KycTiersModule,
+    AppGraphQLModule,
+    FxModule,
   ],
   controllers: [AppController],
   providers: [
     AppService,
+    // Throttler must run first so failed-auth floods are rate limited (issue #1558).
+    {
+      provide: APP_GUARD,
+      useClass: ThrottlerGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: ApiKeyAuthGuard,
+    },
+    // Order matters: authenticate, then token version, then the read-only impersonation rule, then
+    // role checks (issue #1537). RolesGuard and TokenVersionGuard had dropped out of this list.
+    {
+      provide: APP_GUARD,
+      useClass: TokenVersionGuard,
+    },
     {
       provide: APP_GUARD,
       useClass: JwtAuthGuard,
     },
     {
       provide: APP_GUARD,
-      useClass: ThrottlerGuard,
+      useClass: ImpersonationGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: RolesGuard,
+    },
+    // After authentication and role checks so @RequireFeature is only evaluated
+    // for an identified caller. FeatureFlagsModule is global, so no controller
+    // needs to list FeatureFlagGuard in @UseGuards.
+    {
+      provide: APP_GUARD,
+      useClass: FeatureFlagGuard,
     },
   ],
 })
 export class AppModule implements NestModule {
-  configure(_consumer: MiddlewareConsumer) {
-    // Reserved for future middleware wiring.
-    void RequestMethod.ALL;
+  configure(consumer: MiddlewareConsumer) {
+    // Correlation id first so everything after it (timeouts, guards, logs, filters) can read it
+    // (issue #1546). pino-http already writes the access log line, so RequestLoggingMiddleware
+    // is intentionally not applied.
+    consumer
+      .apply(CorrelationIdMiddleware, TimeoutMiddleware)
+      .forRoutes({ path: '{*splat}', method: RequestMethod.ALL });
   }
 }

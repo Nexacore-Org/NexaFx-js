@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Between } from 'typeorm';
+import { Repository } from 'typeorm';
 import { WalletBalanceSnapshotEntity } from '../entities/wallet-balance-snapshot.entity';
-import { WalletEntity } from '../../users/entities/wallet.entity';
-import { TransactionEntity } from '../../transactions/entities/transaction.entity';
+import { WalletBalanceEntity } from '../../../wallet/wallet-balance.entity';
+import { ExchangeRateService } from '../../../fx/exchange-rate.service';
 import { QueryWalletHistoryDto } from '../dto/query-wallet-history.dto';
 
 @Injectable()
@@ -11,37 +11,32 @@ export class WalletHistoryService {
   constructor(
     @InjectRepository(WalletBalanceSnapshotEntity)
     private readonly snapshotRepo: Repository<WalletBalanceSnapshotEntity>,
-    @InjectRepository(WalletEntity)
-    private readonly walletRepo: Repository<WalletEntity>,
-    @InjectRepository(TransactionEntity)
-    private readonly txRepo: Repository<TransactionEntity>,
+    @InjectRepository(WalletBalanceEntity)
+    private readonly walletBalanceRepo: Repository<WalletBalanceEntity>,
+    private readonly exchangeRateService: ExchangeRateService,
   ) {}
 
   async recordSnapshot(userId: string): Promise<WalletBalanceSnapshotEntity> {
-    const wallets = await this.walletRepo.find({
-      where: { userId, status: 'active' },
+    const walletBalances = await this.walletBalanceRepo.find({
+      where: { accountId: userId },
     });
 
     const balances: Record<string, number> = {};
     let totalValueUsd = 0;
 
-    for (const wallet of wallets) {
-      const transactions = await this.txRepo.find({
-        where: { walletId: wallet.id },
-      });
+    for (const walletBalance of walletBalances) {
+      const amount = Number(walletBalance.balance) || 0;
+      const currency = walletBalance.currency;
+      balances[currency] = (balances[currency] ?? 0) + amount;
 
-      let balance = 0;
-      for (const tx of transactions) {
-        const amount = Number(tx.amount);
-        const isCredit = tx.metadata?.type === 'CREDIT' || tx.fromAddress == null;
-        if (tx.status === 'SUCCESS') {
-          balance += isCredit ? amount : -amount;
-        }
-      }
-
-      balances[wallet.currency] = (balances[wallet.currency] ?? 0) + balance;
-      if (wallet.currency === 'USD') {
-        totalValueUsd += balance;
+      if (currency === 'USD') {
+        totalValueUsd += amount;
+      } else {
+        const { rate } = await this.exchangeRateService.getRate(
+          currency,
+          'USD',
+        );
+        totalValueUsd += amount * rate;
       }
     }
 

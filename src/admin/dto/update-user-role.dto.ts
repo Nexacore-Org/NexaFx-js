@@ -11,5 +11,6 @@ export class UpdateUserRoleDto {
   @IsNotEmpty()
   @MinLength(5)
   @MaxLength(500)
+  @Length(5, 500)
   reason!: string;
 }

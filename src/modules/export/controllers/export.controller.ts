@@ -1,3 +1,5 @@
+import { Readable } from 'stream';
+import { pipeline } from 'stream/promises';
 import {
   Controller,
   Get,
@@ -15,7 +17,7 @@ import { JwtAuthGuard } from '../../auth/guards/jwt.guard';
 
 @ApiTags('Export')
 @ApiBearerAuth('access-token')
-@Controller('api/v1/export')
+@Controller('export')
 @UseGuards(JwtAuthGuard)
 export class ExportController {
   constructor(private readonly exportService: ExportService) {}
@@ -28,15 +30,13 @@ export class ExportController {
     @Res() res: Response,
   ) {
     const userId = req.user?.id || req.user?.sub;
-    const result = await this.exportService.exportTransactions(userId, dto);
-
-    if (dto.format === 'csv') {
-      res.setHeader('Content-Type', 'text/csv');
+    const csv = dto.format === 'csv';
+    res.setHeader('Content-Type', csv ? 'text/csv' : 'application/json');
+    if (csv) {
       res.setHeader('Content-Disposition', 'attachment; filename="transactions.csv"');
-      return res.send(result);
     }
 
-    return res.json(result);
+    await pipeline(Readable.from(this.exportService.exportTransactions(userId, dto)), res);
   }
 
   @Get('balances')

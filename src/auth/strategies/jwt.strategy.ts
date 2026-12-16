@@ -1,22 +1,19 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Optional, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { UsersService } from '../../users/users.service';
-
-export interface JwtPayload {
-  sub: string;
-  email: string;
-  role: string;
-  isEmailVerified: boolean;
-  iat: number;
-}
+import { AuthenticatedUser } from '../authenticated-user.interface';
+import { TokenType } from '../token-types';
+import { AccountStatusService } from '../account-status.service';
+import { JwtPayload, buildPrincipal } from '../jwt-payload';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(
     config: ConfigService,
     private readonly usersService: UsersService,
+    @Optional() private readonly accountStatus?: AccountStatusService,
   ) {
     const secret = config.get<string>('jwt.secret');
     if (!secret) {
@@ -31,22 +28,25 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  async validate(payload: JwtPayload) {
-    const user = await this.usersService.findById(payload.sub);
+  async validate(payload: JwtPayload): Promise<AuthenticatedUser> {
+    if (payload.typ !== TokenType.ACCESS || !payload.sub) {
+      throw new UnauthorizedException('Invalid authentication token');
+    }
+    // A missing (deleted) user is an authentication failure, not a 404.
+    const user = await this.usersService.findByIdOrNull(payload.sub);
     if (!user) {
       throw new UnauthorizedException('User no longer exists');
     }
-    if (
+    // Same account-status and password-change checks the global guard applies.
+    if (this.accountStatus) {
+      await this.accountStatus.assertTokenAccepted(payload);
+    } else if (
       user.passwordChangedAt &&
+      payload.iat !== undefined &&
       payload.iat < Math.floor(user.passwordChangedAt.getTime() / 1000)
     ) {
       throw new UnauthorizedException('Token invalidated by password change');
     }
-    return {
-      id: payload.sub,
-      email: payload.email,
-      role: payload.role,
-      isEmailVerified: payload.isEmailVerified,
-    };
+    return buildPrincipal(payload);
   }
 }
