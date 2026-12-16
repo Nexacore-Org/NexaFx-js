@@ -1,6 +1,7 @@
 import { InjectQueue } from '@nestjs/bull';
 import {
   BadRequestException,
+  ServiceUnavailableException,
   Body,
   Controller,
   Get,
@@ -46,12 +47,14 @@ export class AdminExportsController {
       );
     }
 
-    const job = this.exportsQueue
-      ? await this.exportsQueue.add('export-transactions', {
-          ...dto,
-          requestedByEmail: req.user.email,
-        })
-      : { id: 'export-queued' };
+    if (!this.exportsQueue) {
+      throw new ServiceUnavailableException('Export queue is unavailable');
+    }
+
+    const job = await this.exportsQueue.add('export-transactions', {
+      ...dto,
+      requestedByEmail: req.user.email,
+    });
 
     return { jobId: job.id, status: 'queued' };
   }
