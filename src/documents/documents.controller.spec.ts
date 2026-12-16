@@ -4,7 +4,10 @@ import type { Response } from 'express';
 import { DocumentsController } from './documents.controller';
 import { PdfService } from './pdf.service';
 import { Repository } from 'typeorm';
-import { Transaction } from '../transactions/transaction.entity';
+import {
+  Transaction,
+  TransactionStatus,
+} from '../transactions/transaction.entity';
 
 const transaction = {
   id: 'tx-1',
@@ -12,6 +15,7 @@ const transaction = {
   receiverId: 'receiver-1',
   amount: 100,
   currency: 'USD',
+  status: TransactionStatus.COMPLETED,
   reference: 'NXF-2026-000001',
   receiptNumber: 'NXF-2026-R000001',
 } as Transaction;
@@ -99,6 +103,19 @@ describe('DocumentsController.downloadReceipt', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(pdfService.generateReceiptPdf).not.toHaveBeenCalled();
   });
+
+  it.each([TransactionStatus.PENDING, TransactionStatus.FAILED])(
+    'refuses a receipt for a %s transaction',
+    async (status) => {
+      const { controller, pdfService } = make({ ...transaction, status });
+      const { res } = makeResponse();
+
+      await expect(
+        controller.downloadReceipt('tx-1', { user: { sub: 'sender-1' } }, res),
+      ).rejects.toThrow('completed transactions');
+      expect(pdfService.generateReceiptPdf).not.toHaveBeenCalled();
+    },
+  );
 
   it('404s for a missing transaction', async () => {
     const { controller } = make(null);

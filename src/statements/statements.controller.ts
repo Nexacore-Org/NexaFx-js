@@ -1,6 +1,9 @@
 import {
   Controller,
+  ForbiddenException,
   Get,
+  Param,
+  ParseUUIDPipe,
   Query,
   Req,
   UseGuards,
@@ -49,5 +52,20 @@ export class StatementsController {
     }
 
     return result;
+  }
+
+  /** PDF download kept at its old URL, now built from the real ledger. */
+  @UseGuards(JwtAuthGuard)
+  @Get(':userId')
+  async downloadStatement(
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Req() request: RequestWithUser,
+    @Query() query: StatementQueryDto,
+    @Res({ passthrough: true }) response?: Response,
+  ) {
+    if ((request.user?.sub ?? request.user?.id) !== userId) {
+      throw new ForbiddenException('You can only download your own statements');
+    }
+    return this.getStatement(request, { ...query, format: 'pdf' }, response);
   }
 }

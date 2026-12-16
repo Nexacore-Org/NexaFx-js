@@ -11,7 +11,8 @@ import { ImpersonationGuard } from './auth/impersonation.guard';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ConfigService } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { HttpThrottlerGuard } from './common/guards/http-throttler.guard';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { redisStore } from 'cache-manager-redis-store';
 import { LoggerModule } from 'nestjs-pino';
@@ -300,7 +301,7 @@ async function createCacheOptions(configService: ConfigService<Configuration>) {
     // Throttler must run first so failed-auth floods are rate limited (issue #1558).
     {
       provide: APP_GUARD,
-      useClass: ThrottlerGuard,
+      useClass: HttpThrottlerGuard,
     },
     {
       provide: APP_GUARD,
@@ -310,11 +311,11 @@ async function createCacheOptions(configService: ConfigService<Configuration>) {
     // role checks (issue #1537). RolesGuard and TokenVersionGuard had dropped out of this list.
     {
       provide: APP_GUARD,
-      useClass: TokenVersionGuard,
+      useClass: JwtAuthGuard,
     },
     {
       provide: APP_GUARD,
-      useClass: JwtAuthGuard,
+      useClass: TokenVersionGuard,
     },
     {
       provide: APP_GUARD,

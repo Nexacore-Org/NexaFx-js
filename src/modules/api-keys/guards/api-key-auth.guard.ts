@@ -2,6 +2,7 @@ import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { API_KEY_ALLOWED, API_KEY_REQUIRED_SCOPES } from '../api-key-scopes';
 import { ApiKeyAuthService } from '../services/api-key-auth.service';
+import { getHttpRequest, hasHttpRequest } from '../../../common/context/http-request';
 import { AuthenticatedUser } from '../../../auth/authenticated-user.interface';
 
 /**
@@ -18,16 +19,16 @@ export class ApiKeyAuthGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    if (context.getType() !== 'http') return true;
+    if (!hasHttpRequest(context)) return true;
 
     const targets = [context.getHandler(), context.getClass()];
     const allowed = this.reflector.getAllAndOverride<boolean>(API_KEY_ALLOWED, targets);
     if (!allowed) return true;
 
-    const request = context.switchToHttp().getRequest<{
+    const request = getHttpRequest<{
       headers: Record<string, string | string[] | undefined>;
       user?: AuthenticatedUser;
-    }>();
+    }>(context);
     const apiKey = request.headers['x-api-key'];
     const hasBearer = String(request.headers.authorization ?? '').startsWith('Bearer ');
 

@@ -4,6 +4,8 @@ import {
   ForbiddenException,
   Injectable,
 } from '@nestjs/common';
+import { GqlExecutionContext } from '@nestjs/graphql';
+import { getHttpRequest, hasHttpRequest } from '../common/context/http-request';
 import { requestActorStorage } from '../common/context/request-actor.storage';
 import { AuthenticatedUser } from './authenticated-user.interface';
 
@@ -18,12 +20,12 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 @Injectable()
 export class ImpersonationGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
-    if (context.getType() !== 'http') return true;
+    if (!hasHttpRequest(context)) return true;
 
-    const request = context.switchToHttp().getRequest<{
+    const request = getHttpRequest<{
       method?: string;
       user?: AuthenticatedUser;
-    }>();
+    }>(context);
     const user = request.user;
     if (!user?.impersonation) return true;
 
@@ -31,7 +33,13 @@ export class ImpersonationGuard implements CanActivate {
       requestActorStorage.enterWith({ actorId: user.actorId });
     }
 
-    if (!SAFE_METHODS.has((request.method ?? 'GET').toUpperCase())) {
+    // Every GraphQL operation is a POST, so judge it by operation type instead.
+    const isWrite =
+      context.getType<string>() === 'graphql'
+        ? GqlExecutionContext.create(context).getInfo().operation.operation ===
+          'mutation'
+        : !SAFE_METHODS.has((request.method ?? 'GET').toUpperCase());
+    if (isWrite) {
       throw new ForbiddenException('Impersonated sessions are read-only');
     }
     return true;
