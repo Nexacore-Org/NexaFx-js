@@ -1,3 +1,4 @@
+import { addDays, addMonthsClamped } from '../common/date/date-range';
 import {
   ConflictException,
   Inject,
@@ -234,30 +235,21 @@ export class ScheduledReportsService {
   }
 
   private periodStartForFrequency(now: Date, frequency: ReportFrequency): Date {
-    const start = new Date(now);
-    if (frequency === ReportFrequency.WEEKLY) {
-      start.setDate(start.getDate() - 7);
-    } else if (frequency === ReportFrequency.MONTHLY) {
-      start.setMonth(start.getMonth() - 1);
-    } else {
-      start.setDate(start.getDate() - 1);
-    }
-    return start;
+    if (frequency === ReportFrequency.WEEKLY) return addDays(now, -7);
+    if (frequency === ReportFrequency.MONTHLY) return addMonthsClamped(now, -1);
+    return addDays(now, -1);
   }
 
   private computeNextRun(frequency: ReportFrequency, from = new Date()): Date {
-    const next = new Date(from);
     switch (frequency) {
       case ReportFrequency.DAILY:
-        next.setDate(next.getDate() + 1);
-        break;
+        return addDays(from, 1);
       case ReportFrequency.WEEKLY:
-        next.setDate(next.getDate() + 7);
-        break;
+        return addDays(from, 7);
       case ReportFrequency.MONTHLY:
-        next.setMonth(next.getMonth() + 1);
-        break;
+        return addMonthsClamped(from, 1);
+      default:
+        return new Date(from);
     }
-    return next;
   }
 }

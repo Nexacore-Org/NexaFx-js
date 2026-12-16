@@ -1,3 +1,4 @@
+import { addMonthsClamped } from '../common/date/date-range';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
@@ -40,8 +41,7 @@ export class ArchivalService {
     const thresholdMonths =
       this.config.get<number>('archive.thresholdMonths') ?? 12;
     const batchSize = this.config.get<number>('archive.batchSize') ?? 500;
-    const cutoff = new Date();
-    cutoff.setMonth(cutoff.getMonth() - thresholdMonths);
+    const cutoff = addMonthsClamped(new Date(), -thresholdMonths);
 
     await this.ensureArchiveTable(target);
     // Name every column: `SELECT *` breaks once a migration adds one to the source.

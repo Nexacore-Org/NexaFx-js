@@ -7,7 +7,6 @@ const SRC = join(__dirname, '..');
 const ALLOWED = [
   'common/encryption/encryption-key-boot-check.service.ts',
   'common/encryption/encryption.service.ts',
-  'exchange-rates/exchange-rate-failover.service.ts',
   'mail/mail.service.ts',
   'modules/secrets/services/secrets.service.ts',
   'otp/otp.service.ts',

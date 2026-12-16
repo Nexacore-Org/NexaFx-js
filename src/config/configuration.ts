@@ -303,6 +303,12 @@ export default () => {
         process.env.AML_SCREENING_SIMILARITY_THRESHOLD || '0.92',
       ),
     },
+    disputes: {
+      autoCloseAfterDays: parseInt(
+        process.env.DISPUTES_AUTO_CLOSE_AFTER_DAYS || '30',
+        10,
+      ),
+    },
     // FX configuration
     fx: {
       reversalWindowMinutes: parseInt(
