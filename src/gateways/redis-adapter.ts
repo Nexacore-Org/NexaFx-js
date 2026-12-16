@@ -3,6 +3,7 @@ import { IoAdapter } from '@nestjs/platform-socket.io';
 import { createAdapter } from '@socket.io/redis-adapter';
 import Redis from 'ioredis';
 import type { ServerOptions } from 'socket.io';
+import { buildRedisOptions } from '../config/redis.config';
 
 /**
  * Socket.IO adapter that fans events out through Redis so gateways work across
@@ -22,7 +23,9 @@ export class RedisIoAdapter
   private subClient?: Redis;
 
   async connectToRedis(url: string): Promise<void> {
-    this.pubClient = new Redis(url);
+    this.pubClient = new Redis({
+      ...buildRedisOptions({ ...process.env, REDIS_URL: url }),
+    });
     this.subClient = this.pubClient.duplicate();
 
     for (const [name, client] of [

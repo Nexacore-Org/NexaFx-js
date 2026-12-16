@@ -12,6 +12,7 @@ import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ConfigService } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { buildRedisOptions } from './config/redis.config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { redisStore } from 'cache-manager-redis-store';
 import { LoggerModule } from 'nestjs-pino';
@@ -208,25 +209,13 @@ async function createCacheOptions(configService: ConfigService<Configuration>) {
     ...(enableBull
       ? [
           BullModule.forRootAsync({
-            imports: [ConfigModule],
-            inject: [ConfigService],
-            useFactory: (configService: ConfigService<Configuration>) => {
-              const redis = configService.get<Configuration['redis']>('redis');
-
+            useFactory: () => {
               return {
                 redis: {
-                  host: redis?.host ?? 'localhost',
-                  port: redis?.port ?? 6379,
-                  password: redis?.password,
+                  ...buildRedisOptions(),
                   enableReadyCheck: false,
                   lazyConnect: true,
                   maxRetriesPerRequest: null,
-                  retryStrategy: (attempts: number) => {
-                    if (attempts >= 10) {
-                      return null;
-                    }
-                    return Math.min(1000 * 2 ** attempts, 30_000);
-                  },
                 },
                 defaultJobOptions: getDefaultJobOptions(),
               };

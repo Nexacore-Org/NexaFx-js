@@ -1,3 +1,16 @@
+// Delivery resolves the host first; keep the suite off the network.
+jest.mock('dns', () => {
+  const actual = jest.requireActual('dns');
+  return {
+    ...actual,
+    promises: {
+      ...actual.promises,
+      resolve4: jest.fn().mockResolvedValue(['93.184.216.34']),
+      resolve6: jest.fn().mockResolvedValue([]),
+    },
+  };
+});
+
 import { createHmac } from 'crypto';
 import { of, throwError } from 'rxjs';
 import { HttpService } from '@nestjs/axios';

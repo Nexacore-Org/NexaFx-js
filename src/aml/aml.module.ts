@@ -12,6 +12,9 @@ import { AuditModule } from '../audit/audit.module';
 import { ExchangeRatesModule } from '../exchange-rates/exchange-rates.module';
 import { FileWatchlistProvider } from './watchlist/file-watchlist.provider';
 import { WATCHLIST_PROVIDER } from './watchlist/watchlist.types';
+import { AmlGateService } from './aml-gate.service';
+import { AmlScreeningListener } from './aml-screening.listener';
+import { UsersModule } from '../users/users.module';
 
 @Module({
   imports: [
@@ -23,15 +26,19 @@ import { WATCHLIST_PROVIDER } from './watchlist/watchlist.types';
     ]),
     AuditModule,
     ExchangeRatesModule,
+    UsersModule,
   ],
   controllers: [AmlController],
   providers: [
     AmlService,
     AmlScreeningService,
     AmlMonitoringListener,
+    AmlGateService,
+    AmlScreeningListener,
     { provide: WATCHLIST_PROVIDER, useClass: FileWatchlistProvider },
   ],
   exports: [
+    AmlGateService,
     AmlService,
     AmlScreeningService,
     AmlMonitoringListener,

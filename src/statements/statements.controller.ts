@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  Param,
   Query,
   Req,
   UseGuards,
@@ -8,6 +9,8 @@ import {
   StreamableFile,
 } from '@nestjs/common';
 import { Response } from 'express';
+import { Throttle } from '@nestjs/throttler';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { StatementQueryDto } from './dto/statement-query.dto';
 import { StatementsService } from './statements.service';
@@ -19,12 +22,15 @@ type RequestWithUser = {
   };
 };
 
+@ApiTags('statements')
 @Controller('statements')
 export class StatementsController {
   constructor(private readonly statementsService: StatementsService) {}
 
   @UseGuards(JwtAuthGuard)
   @Get()
+  @Throttle({ default: { limit: 5, ttl: 600_000 } })
+  @ApiOperation({ summary: 'Get a statement, or queue a long one' })
   async getStatement(
     @Req() request: RequestWithUser,
     @Query() query: StatementQueryDto,
@@ -49,5 +55,13 @@ export class StatementsController {
     }
 
     return result;
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('jobs/:id')
+  @ApiOperation({ summary: 'State of a queued statement' })
+  getJob(@Param('id') id: string, @Req() request: RequestWithUser) {
+    const userId = request.user?.sub ?? request.user?.id ?? '';
+    return this.statementsService.getJobStatus(id, userId);
   }
 }
