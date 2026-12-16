@@ -65,6 +65,8 @@ export class User {
   })
   kycStatus!: KycStatus;
 
+  @Column({ type: 'varchar', length: 20, default: 'NONE' })
+  kycTier!: string;
   /** Bumped on role/status changes so tokens issued before the change stop working. */
   @Exclude()
   @Column({ type: 'int', default: 0 })
