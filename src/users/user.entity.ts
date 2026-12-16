@@ -50,6 +50,9 @@ export class User {
   })
   kycStatus!: KycStatus;
 
+  @Column({ type: 'varchar', length: 20, default: 'NONE' })
+  kycTier!: string;
+
   @Column({ default: true })
   isActive!: boolean;
 
