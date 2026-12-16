@@ -39,10 +39,6 @@ class ResolveDisputeBody {
   resolution!: string;
 }
 
-interface AuthenticatedRequest extends Request {
-  user: { id?: string; sub?: string };
-}
-
 @ApiTags('Disputes')
 @ApiBearerAuth('access-token')
 @Controller()
@@ -57,7 +53,6 @@ export class DisputesController {
     @CurrentUser('id') userId: string,
     @Body() dto: FileDisputeDto,
   ) {
-    const userId = (req.user.sub ?? req.user.id) as string;
     return this.disputesService.fileDispute(userId, dto);
   }
 
@@ -72,8 +67,7 @@ export class DisputesController {
   @ApiOperation({ summary: 'Get a specific dispute with messages' })
   @ApiParam({ name: 'id', description: 'Dispute UUID' })
   @ApiOkResponse({ description: 'Dispute details with messages' })
-  async findOne(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest) {
-    const userId = (req.user.sub ?? req.user.id) as string;
+  async findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') userId: string) {
     return this.disputesService.findOne(id, userId);
   }
 
@@ -86,7 +80,6 @@ export class DisputesController {
     @CurrentUser('id') userId: string,
     @Body() dto: EscalateDisputeDto,
   ) {
-    const userId = (req.user.sub ?? req.user.id) as string;
     return this.disputesService.escalate(id, userId, dto);
   }
 
@@ -99,7 +92,6 @@ export class DisputesController {
     @CurrentUser('id') userId: string,
     @Body() dto: DisputeMessageDto,
   ) {
-    const userId = (req.user.sub ?? req.user.id) as string;
     return this.disputesService.addMessage(id, userId, 'user', dto);
   }
 
@@ -108,8 +100,6 @@ export class DisputesController {
   @ApiParam({ name: 'id', description: 'Dispute UUID' })
   @ApiOkResponse({ description: 'Dispute resolved' })
   async resolve(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') userId: string) {
-  async resolve(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest) {
-    const userId = (req.user.sub ?? req.user.id) as string;
     return this.disputesService.resolve(id, userId);
   }
 
@@ -118,8 +108,6 @@ export class DisputesController {
   @ApiParam({ name: 'id', description: 'Dispute UUID' })
   @ApiOkResponse({ description: 'Dispute rejected' })
   async reject(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') userId: string) {
-  async reject(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest) {
-    const userId = (req.user.sub ?? req.user.id) as string;
     return this.disputesService.reject(id, userId);
   }
 

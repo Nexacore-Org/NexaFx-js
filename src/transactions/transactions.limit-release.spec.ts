@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { TransactionsService } from './transactions.service';
+import { makeTransactionsService } from './testing/transactions-service.factory';
 
 const RESERVED_USD = 123.45;
 
@@ -16,21 +16,15 @@ function build() {
     check: jest.fn().mockResolvedValue(RESERVED_USD),
     release: jest.fn().mockResolvedValue(undefined),
   };
-  const service = new TransactionsService(
-    txRepo as any,
-    { options: { type: 'better-sqlite3' }, query: jest.fn() } as any,
-    wallets as any,
-    { accountExists: jest.fn().mockResolvedValue(true) } as any,
-    { get: jest.fn() } as any,
-    { log: jest.fn() } as any,
-    {} as any,
-    { invalidateWalletBalanceCache: jest.fn() } as any,
-    { emit: jest.fn() } as any,
-    limits as any,
-    { calculateFee: jest.fn().mockReturnValue({ feeAmount: 1, reason: 'flat' }), recordFee: jest.fn() } as any,
-    { isUserDeactivated: jest.fn().mockResolvedValue(false) } as any,
-    { ensureAccepted: jest.fn() } as any,
-  );
+  const service = makeTransactionsService({
+    txRepo,
+    dataSource: { options: { type: 'better-sqlite3' }, query: jest.fn() },
+    wallets,
+    stellar: { accountExists: jest.fn().mockResolvedValue(true) },
+    users: { invalidateWalletBalanceCache: jest.fn() },
+    limits,
+    fees: { calculateFee: jest.fn().mockReturnValue({ feeAmount: 1, reason: 'flat' }), recordFee: jest.fn() },
+  });
   jest.spyOn(service['logger'], 'warn').mockImplementation(() => undefined);
   jest.spyOn(service['logger'], 'error').mockImplementation(() => undefined);
   return { service, txRepo, wallets, limits };

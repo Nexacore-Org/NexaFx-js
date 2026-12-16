@@ -7,6 +7,7 @@ export const QUEUE_NAMES = {
   WEBHOOKS: 'webhooks',
   STATEMENTS: 'statements',
   ADMIN_EXPORTS: 'admin-exports',
+  BULK_PAYMENTS: 'bulk-payments',
 } as const;
 
 export type QueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];

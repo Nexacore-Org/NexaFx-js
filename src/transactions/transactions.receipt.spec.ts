@@ -1,4 +1,5 @@
 import { TransactionsService } from './transactions.service';
+import { makeTransactionsService } from './testing/transactions-service.factory';
 import { Transaction } from './transaction.entity';
 
 function build(driver: 'postgres' | 'better-sqlite3', query?: jest.Mock) {
@@ -7,21 +8,13 @@ function build(driver: 'postgres' | 'better-sqlite3', query?: jest.Mock) {
     save: jest.fn(async (v) => v),
   };
   const dataSource = { options: { type: driver }, query: query ?? jest.fn() };
-  const service = new TransactionsService(
-    txRepo as any,
-    dataSource as any,
-    {} as any, // wallets
-    {} as any, // stellar
-    { get: jest.fn() } as any, // config
-    { log: jest.fn() } as any, // audit
-    {} as any, // mail
-    { invalidateWalletBalanceCache: jest.fn() } as any, // users
-    { emit: jest.fn() } as any, // events
-    { check: jest.fn() } as any, // limits
-    { calculateFee: jest.fn().mockReturnValue({ feeAmount: 0 }) } as any, // fees
-    { isUserDeactivated: jest.fn().mockResolvedValue(false) } as any, // deactivation
-    { ensureAccepted: jest.fn() } as any, // terms
-  );
+  const service = makeTransactionsService({
+    txRepo,
+    dataSource,
+    users: { invalidateWalletBalanceCache: jest.fn() },
+    limits: { check: jest.fn(), release: jest.fn() },
+    fees: { calculateFee: jest.fn().mockReturnValue({ feeAmount: 0 }), recordFee: jest.fn() },
+  });
   jest.spyOn(service['logger'], 'error').mockImplementation(() => undefined);
   jest.spyOn(service['logger'], 'warn').mockImplementation(() => undefined);
   return { service, txRepo, dataSource };
