@@ -32,6 +32,7 @@ export class NotificationPreferencesController {
     return this.preferencesService.getPreferences(userId);
   }
 
+  /** Replaces all preferences; pairs left out go back to their defaults. */
   @Put()
   @HttpCode(HttpStatus.OK)
   updatePreferences(
@@ -39,9 +40,10 @@ export class NotificationPreferencesController {
     @Body() body: UpdatePreferencesRequestDto,
   ) {
     const userId = req.user?.sub ?? '';
-    return this.preferencesService.updatePreferences(userId, body.preferences);
+    return this.preferencesService.replacePreferences(userId, body.preferences);
   }
 
+  /** Merges: only the pairs and fields sent are changed. */
   @Patch()
   @HttpCode(HttpStatus.OK)
   patchPreferences(
