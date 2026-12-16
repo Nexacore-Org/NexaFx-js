@@ -1,3 +1,5 @@
+import { ApiOkResponse } from '@nestjs/swagger';
+import { AdminUserViewDto } from './dto/admin-user-view.dto';
 import { CacheInterceptor, CacheTTL, CacheKey } from '@nestjs/cache-manager';
 import {
   BadRequestException,
@@ -6,15 +8,22 @@ import {
   Get,
   Param,
   Patch,
+  Post,
   Query,
-  Req,
   Res,
   UseGuards,
   UseInterceptors,
+  ParseUUIDPipe,
 } from '@nestjs/common';
-import { Request, Response } from 'express';
+import { Response } from 'express';
 import { join, resolve, normalize } from 'path';
 import { AdminService } from './admin.service';
+import { SpreadService } from '../fx/spread.service';
+import { ApprovalService } from '../multi-signature-approval/approval.service';
+import { ApprovalActionType } from '../multi-signature-approval/dto/approval.dto';
+import { UpdateSpreadDto } from './dto/update-spread.dto';
+import { AdminSearchQueryDto } from './dto/admin-search-query.dto';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { AdminRoleGuard } from '../common/guards/admin-role.guard';
 import { IpAllowlistGuard } from '../common/guards/ip-allowlist.guard';
@@ -22,6 +31,8 @@ import { UpdateTransactionStatusDto } from './dto/update-transaction-status.dto'
 import { UpdateUserStatusDto } from './dto/update-user-status.dto';
 import { UpdateUserRoleDto } from './dto/update-user-role.dto';
 import { AdminTransactionsQueryDto } from './dto/admin-transactions-query.dto';
+import { CbnReportQueryDto } from './dto/cbn-report-query.dto';
+import { ImpersonateUserDto } from './dto/impersonate-user.dto';
 import { TransactionStatus } from '../transactions/transaction.entity';
 
 const adminStatsTtlSeconds = parseInt(
@@ -31,15 +42,6 @@ const adminStatsTtlSeconds = parseInt(
 
 const KYC_UPLOAD_BASE = resolve(process.cwd(), 'uploads', 'kyc');
 
-interface AuthenticatedRequest extends Request {
-  user: {
-    id: string;
-    email: string;
-    role: string;
-    isEmailVerified: boolean;
-  };
-}
-
 function assertSafePathSegment(segment: string, paramName: string): void {
   if (/[/\\]/.test(segment) || segment.includes('..')) {
     throw new BadRequestException(
@@ -48,9 +50,13 @@ function assertSafePathSegment(segment: string, paramName: string): void {
   }
 }
 
-@Controller('api/v1/admin')
+@Controller('admin')
 export class AdminController {
-  constructor(private readonly adminService: AdminService) {}
+  constructor(
+    private readonly adminService: AdminService,
+    private readonly approvalService: ApprovalService,
+    private readonly spreadService: SpreadService,
+  ) {}
 
   @UseGuards(JwtAuthGuard, AdminRoleGuard, IpAllowlistGuard)
   @UseInterceptors(CacheInterceptor)
@@ -59,6 +65,18 @@ export class AdminController {
   @Get('stats')
   getStats() {
     return this.adminService.getStats();
+  }
+
+  @UseGuards(JwtAuthGuard, AdminRoleGuard, IpAllowlistGuard)
+  @Get('reports/cbn-compliance')
+  generateCbnComplianceReport(@Query() query: CbnReportQueryDto) {
+    return this.adminService.generateCbnComplianceReport(query.period, query.periodStart);
+  }
+
+  @UseGuards(JwtAuthGuard, AdminRoleGuard, IpAllowlistGuard)
+  @Get('search')
+  searchPlatform(@Query() query: AdminSearchQueryDto) {
+    return this.adminService.searchPlatform(query.q);
   }
 
   @UseGuards(JwtAuthGuard, AdminRoleGuard, IpAllowlistGuard)
@@ -78,59 +96,95 @@ export class AdminController {
   @UseGuards(JwtAuthGuard, AdminRoleGuard, IpAllowlistGuard)
   @Patch('transactions/:id/status')
   overrideTransactionStatus(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateTransactionStatusDto,
-    @Req() req: AuthenticatedRequest,
+    @CurrentUser('id') adminId: string,
   ) {
+    // With dual control on, a single admin can only *request* the change.
+    if (this.adminService.isDualControlEnabled()) {
+      return this.approvalService.requestAdminApproval(
+        ApprovalActionType.OVERRIDE_TRANSACTION_STATUS,
+        { transactionId: id, newStatus: dto.status, reason: dto.reason },
+        adminId,
+      );
+    }
     return this.adminService.overrideTransactionStatus(
       id,
       dto.status,
-      req.user.id,
+      adminId,
       dto.reason,
     );
   }
 
   @UseGuards(JwtAuthGuard, AdminRoleGuard, IpAllowlistGuard)
   @Patch('users/:id/status')
+  @ApiOkResponse({ type: AdminUserViewDto })
   updateUserStatus(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateUserStatusDto,
-    @Req() req: AuthenticatedRequest,
+    @CurrentUser('id') adminId: string,
   ) {
+    if (this.adminService.isDualControlEnabled()) {
+      return this.approvalService.requestAdminApproval(
+        ApprovalActionType.UPDATE_USER_STATUS,
+        { targetUserId: id, isActive: dto.isActive, reason: dto.reason },
+        adminId,
+      );
+    }
     return this.adminService.updateUserStatus(
       id,
       dto.isActive,
-      req.user.id,
+      adminId,
       dto.reason,
     );
   }
 
   @UseGuards(JwtAuthGuard, AdminRoleGuard, IpAllowlistGuard)
   @Patch('users/:id/role')
+  @ApiOkResponse({ type: AdminUserViewDto })
   updateUserRole(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateUserRoleDto,
-    @Req() req: AuthenticatedRequest,
+    @CurrentUser('id') adminId: string,
   ) {
     return this.adminService.updateUserRole(
       id,
       dto.role,
-      req.user.id,
+      adminId,
       dto.reason,
     );
   }
 
+  /**
+   * Start a read-only impersonation session (15 minutes). There is no "end"
+   * endpoint: the token's short TTL is the limit, and the session cannot make
+   * state-changing requests.
+   */
+  @UseGuards(JwtAuthGuard, AdminRoleGuard, IpAllowlistGuard)
+  @Post('users/:id/impersonate')
+  impersonateUser(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ImpersonateUserDto,
+    @CurrentUser('id') adminId: string,
+  ) {
+    return this.adminService.impersonateUser(id, adminId, dto.reason);
+  }
+
   @UseGuards(JwtAuthGuard, AdminRoleGuard, IpAllowlistGuard)
   @Get('kyc/:userId/:version/:filename')
-  serveKycFile(
-    @Param('userId') userId: string,
+  async serveKycFile(
+    @Param('userId', ParseUUIDPipe) userId: string,
     @Param('version') version: string,
     @Param('filename') filename: string,
+    @CurrentUser('id') adminId: string,
     @Res() res: Response,
   ) {
     assertSafePathSegment(userId, 'userId');
     assertSafePathSegment(version, 'version');
     assertSafePathSegment(filename, 'filename');
+
+    // Record the access before the document is sent: no record means no access.
+    await this.adminService.recordKycFileView(adminId, userId, version, filename);
 
     const filePath = join(KYC_UPLOAD_BASE, userId, version, filename);
     const normalizedPath = normalize(filePath);
@@ -146,5 +200,17 @@ export class AdminController {
         res.status(404).json({ message: 'KYC file not found' });
       }
     });
+  }
+
+  @UseGuards(JwtAuthGuard, AdminRoleGuard, IpAllowlistGuard)
+  @Get('spreads')
+  getSpreads() {
+    return this.spreadService.getSpreads();
+  }
+
+  @UseGuards(JwtAuthGuard, AdminRoleGuard, IpAllowlistGuard)
+  @Patch('spreads')
+  updateSpread(@Body() dto: UpdateSpreadDto, @CurrentUser('id') adminId: string) {
+    return this.spreadService.updateSpread(dto.pair, dto.spreadPercentage, adminId, dto.reason);
   }
 }

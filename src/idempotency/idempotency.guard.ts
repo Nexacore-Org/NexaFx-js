@@ -7,11 +7,11 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { IdempotencyService } from './idempotency.service';
-import { IDEMPOTENCY_KEY } from './idempotency.decorator';
-
-export const MIN_KEY_LENGTH = 16;
-export const MAX_KEY_LENGTH = 255;
-import { MAX_KEY_LENGTH, MIN_KEY_LENGTH } from './constants';
+import {
+  IDEMPOTENCY_KEY,
+  MAX_KEY_LENGTH,
+  MIN_KEY_LENGTH,
+} from './constants';
 
 @Injectable()
 export class IdempotencyGuard implements CanActivate {
@@ -42,12 +42,6 @@ export class IdempotencyGuard implements CanActivate {
         `Idempotency-Key must be at least ${MIN_KEY_LENGTH} characters`,
       );
     }
-    if (idempotencyKey.length > MAX_KEY_LENGTH) {
-      throw new BadRequestException(
-        `Idempotency-Key must not exceed ${MAX_KEY_LENGTH} characters`,
-      );
-    }
-
     if (idempotencyKey.length > MAX_KEY_LENGTH) {
       throw new BadRequestException(
         `Idempotency-Key must not exceed ${MAX_KEY_LENGTH} characters`,

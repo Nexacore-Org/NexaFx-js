@@ -1,20 +1,53 @@
-import { Controller, Get, Param, Query, Res } from '@nestjs/common';
+import {
+  Controller,
+  ForbiddenException,
+  Get,
+  NotFoundException,
+  Param,
+  Query,
+  Req,
+  Res,
+  UnauthorizedException,
+  UseGuards,
+  ParseUUIDPipe,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import { Response } from 'express';
 import { Readable } from 'stream';
 import { PdfService } from './pdf.service';
-import { StatementQueryDto } from './dto/statement-query.dto';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { Transaction } from '../transactions/transaction.entity';
+import { StatementQueryDto } from '../statements/dto/statement-query.dto';
 import { StatementView } from '../statements/statements.types';
+
+interface AuthenticatedRequest {
+  user?: {
+    sub?: string;
+  };
+}
 
 @Controller()
 export class DocumentsController {
-  constructor(private readonly pdfService: PdfService) {}
+  constructor(
+    private readonly pdfService: PdfService,
+    @InjectRepository(Transaction)
+    private readonly transactionRepo: Repository<Transaction>,
+  ) {}
 
+  @UseGuards(JwtAuthGuard)
   @Get('statements/:userId')
   async downloadStatement(
-    @Param('userId') userId: string,
+    @Param('userId', ParseUUIDPipe) userId: string,
     @Query() query: StatementQueryDto,
+    @Req() request: AuthenticatedRequest,
     @Res() res: Response,
   ) {
+    if (request.user?.sub !== userId) {
+      throw new UnauthorizedException(
+        'You can only download your own statements',
+      );
+    }
     const pdf = await this.pdfService.generateStatementPdf({
       user: {
         id: userId,
@@ -39,17 +72,53 @@ export class DocumentsController {
       'Content-Disposition',
       `attachment; filename="statement-${userId}.pdf"`,
     );
-    Readable.from(pdf).pipe(res);
+    Readable.from(Buffer.from(pdf)).pipe(res);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Get('transactions/:id/receipt')
-  async downloadReceipt(@Param('id') id: string, @Res() res: Response) {
-    const pdf = await this.pdfService.generateReceiptPdf(id);
+  async downloadReceipt(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() request: AuthenticatedRequest,
+    @Res() res: Response,
+  ) {
+    const transaction = await this.transactionRepo.findOne({
+      where: { id },
+      relations: { sender: true, receiver: true },
+      select: {
+        id: true,
+        senderId: true,
+        receiverId: true,
+        amount: true,
+        currency: true,
+        fee: true,
+        status: true,
+        reference: true,
+        receiptNumber: true,
+        createdAt: true,
+        completedAt: true,
+        metadata: true,
+        sender: { firstName: true, lastName: true, email: true },
+        receiver: { firstName: true, lastName: true, email: true },
+      },
+    });
+    if (!transaction) {
+      throw new NotFoundException(`Transaction ${id} not found`);
+    }
+    const callerId = request.user?.sub;
+    if (
+      transaction.senderId !== callerId &&
+      transaction.receiverId !== callerId
+    ) {
+      throw new ForbiddenException('You can only download your own receipts');
+    }
+
+    const pdf = await this.pdfService.generateReceiptPdf(transaction);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader(
       'Content-Disposition',
       `attachment; filename="receipt-${id}.pdf"`,
     );
-    Readable.from(pdf).pipe(res);
+    Readable.from(Buffer.from(pdf)).pipe(res);
   }
 }

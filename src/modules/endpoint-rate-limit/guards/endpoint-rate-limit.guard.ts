@@ -23,8 +23,15 @@ export class EndpointRateLimitGuard implements CanActivate {
     const endpoint = request.route?.path || request.url;
     const method = request.method;
 
+    const userId = request.user?.sub ?? request.user?.id;
+    const clientId = userId ? `user:${userId}` : `ip:${request.ip ?? 'unknown'}`;
+
     try {
-      const result = await this.endpointRateLimitService.checkRateLimit(endpoint, method);
+      const result = await this.endpointRateLimitService.checkRateLimit(
+        endpoint,
+        method,
+        clientId,
+      );
 
       response.setHeader('X-RateLimit-Remaining', result.remaining);
 
@@ -47,8 +54,15 @@ export class EndpointRateLimitGuard implements CanActivate {
       if (error instanceof HttpException) {
         throw error;
       }
-      this.logger.error(`Endpoint rate limit check failed: ${error.message}`);
-      return true;
+      this.logger.error(`Endpoint rate limit check failed: ${error instanceof Error ? error.message : String(error)}`);
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
+          message: 'Rate limit service unavailable',
+          error: 'Internal Server Error',
+        },
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
     }
   }
 }

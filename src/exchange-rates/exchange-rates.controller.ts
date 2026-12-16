@@ -4,7 +4,7 @@ import { ExchangeRatesService } from './exchange-rates.service';
 import { QueryExchangeRateHistoryDto } from './dto/query-exchange-rate-history.dto';
 
 @ApiTags('Exchange Rates')
-@Controller('api/v1/exchange-rates')
+@Controller('exchange-rates')
 export class ExchangeRatesController {
   constructor(private readonly exchangeRatesService: ExchangeRatesService) {}
 
@@ -29,15 +29,19 @@ export class ExchangeRatesController {
     };
   }
 
-  @Get(':pair')
-  @ApiOperation({ summary: 'Get current rate for a specific pair' })
-  @ApiQuery({ name: 'pair', description: 'Currency pair (e.g. USD/NGN)' })
-  async getRateByPair(@Param('pair') pair: string) {
-    const rate = await this.exchangeRatesService.getRateByPair(pair);
-    return {
-      success: true,
-      data: rate,
-    };
+  @Get('calculate')
+  @ApiOperation({ summary: 'Lightweight currency conversion calculator' })
+  async calculate(
+    @Query('from') from: string,
+    @Query('to') to: string,
+    @Query('amount') amount: string,
+  ) {
+    const result = await this.exchangeRatesService.calculateConversion(
+      from || 'USD',
+      to || 'NGN',
+      parseFloat(amount || '1'),
+    );
+    return { success: true, data: result };
   }
 
   @Get('history')
@@ -49,5 +53,17 @@ export class ExchangeRatesController {
   @ApiQuery({ name: 'limit', required: false, description: 'Items per page' })
   async getHistory(@Query() query: QueryExchangeRateHistoryDto) {
     return this.exchangeRatesService.getHistory(query);
+  }
+
+  @Get(':base/:quote')
+  @ApiOperation({ summary: 'Get current rate for a specific pair' })
+  async getRateByPair(@Param('base') base: string, @Param('quote') quote: string) {
+    const rate = await this.exchangeRatesService.getRateByPair(
+      `${base}/${quote}`.toUpperCase(),
+    );
+    return {
+      success: true,
+      data: rate,
+    };
   }
 }
