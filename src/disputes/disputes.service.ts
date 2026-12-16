@@ -149,6 +149,7 @@ export class DisputesService {
 
     this.eventEmitter.emit('dispute.escalated', {
       disputeId: id,
+      userId,
       escalationLevel: updated.escalationLevel,
       assignedTo: dto.assignTo,
     });
@@ -209,7 +210,7 @@ export class DisputesService {
     dispute.resolvedAt = new Date();
     const updated = await this.disputeRepo.save(dispute);
 
-    this.eventEmitter.emit('dispute.resolved', { disputeId: id });
+    this.eventEmitter.emit('dispute.resolved', { disputeId: id, userId });
 
     return {
       success: true,
@@ -237,7 +238,7 @@ export class DisputesService {
     dispute.resolvedAt = new Date();
     const updated = await this.disputeRepo.save(dispute);
 
-    this.eventEmitter.emit('dispute.rejected', { disputeId: id });
+    this.eventEmitter.emit('dispute.rejected', { disputeId: id, userId });
 
     return {
       success: true,
@@ -288,6 +289,7 @@ export class DisputesService {
     const saved = await this.disputeV2Repo.save(dispute);
     this.eventEmitter.emit('dispute.updated', {
       disputeId: saved.id,
+      userId: saved.userId,
       status: saved.status,
     });
     return saved;

@@ -16,6 +16,10 @@ export const CUSTOMER_WEBHOOK_EVENTS = [
   'transactions.swap.completed',
   'transactions.swap.failed',
   'transactions.reversed',
+  // Names as advertised in the webhook event catalog.
+  'transaction.failed',
+  'dispute.opened',
+  'dispute.resolved',
 ] as const;
 
 export type CustomerWebhookEvent = (typeof CUSTOMER_WEBHOOK_EVENTS)[number];

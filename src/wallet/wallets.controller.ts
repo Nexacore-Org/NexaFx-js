@@ -13,7 +13,7 @@ import { AuditService } from '../audit/audit.service';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 
 @ApiTags('wallets')
-@ApiBearerAuth()
+@ApiBearerAuth('access-token')
 @Controller('wallets')
 export class WalletsController {
   constructor(

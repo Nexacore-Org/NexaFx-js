@@ -1,3 +1,4 @@
+import { DomainEvent } from '../common/events/domain-events';
 import { Injectable, UnauthorizedException, ForbiddenException, Optional } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
@@ -264,6 +265,10 @@ export class AuthService {
       entityId: user.id,
       ipAddress: context.ip,
       userAgent: context.userAgent,
+    });
+    this.events?.emit(DomainEvent.AUTH_LOGIN, {
+      userId: user.id,
+      ipAddress: context.ip,
     });
 
     return this.issueSession(user, context, requiresAction);

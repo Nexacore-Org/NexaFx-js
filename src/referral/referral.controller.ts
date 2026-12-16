@@ -1,4 +1,11 @@
 import {
+  ApiBearerAuth,
+  ApiCreatedResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
+import {
   Controller,
   Get,
   Post,
@@ -28,10 +35,14 @@ interface AuthenticatedRequest {
 // Reference usage of @RequireFeature: the whole referral API disappears (404) while FEATURE_REFERRALS is off.
 @RequireFeature(FeatureFlag.REFERRALS)
 @UseGuards(JwtAuthGuard, FeatureFlagGuard)
+@ApiTags('referral')
+@ApiBearerAuth('access-token')
 @Controller('referrals')
 export class ReferralController {
   constructor(private readonly referralService: ReferralService) {}
 
+  @ApiOperation({ summary: 'Generate code' })
+  @ApiCreatedResponse({ description: 'Success' })
   @Post('generate')
   @HttpCode(HttpStatus.CREATED)
   generateCode(@Req() req: AuthenticatedRequest) {
@@ -39,18 +50,24 @@ export class ReferralController {
     return this.referralService.generateCode(userId);
   }
 
+  @ApiOperation({ summary: 'Get stats' })
+  @ApiOkResponse({ description: 'Success' })
   @Get('stats')
   getStats(@Req() req: AuthenticatedRequest) {
     const userId = req.user?.sub ?? '';
     return this.referralService.getStats(userId);
   }
 
+  @ApiOperation({ summary: 'Find all' })
+  @ApiOkResponse({ description: 'Success' })
   @Get()
   findAll(@Req() req: AuthenticatedRequest) {
     const userId = req.user?.sub ?? '';
     return this.referralService.findByReferrer(userId);
   }
 
+  @ApiOperation({ summary: 'Apply code' })
+  @ApiCreatedResponse({ description: 'Success' })
   @Post('apply')
   @HttpCode(HttpStatus.CREATED)
   applyCode(
@@ -64,12 +81,16 @@ export class ReferralController {
   // Qualifying and rewarding credit a real wallet balance, so they are
   // back-office operations rather than something a referrer may trigger.
   @UseGuards(JwtAuthGuard, AdminRoleGuard)
+  @ApiOperation({ summary: 'Qualify' })
+  @ApiCreatedResponse({ description: 'Success' })
   @Post(':id/qualify')
   qualify(@Param('id', ParseUUIDPipe) id: string) {
     return this.referralService.qualifyReferral(id);
   }
 
   @UseGuards(JwtAuthGuard, AdminRoleGuard)
+  @ApiOperation({ summary: 'Reward' })
+  @ApiCreatedResponse({ description: 'Success' })
   @Post(':id/reward')
   reward(@Param('id', ParseUUIDPipe) id: string) {
     return this.referralService.rewardReferral(id);

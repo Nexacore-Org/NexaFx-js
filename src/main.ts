@@ -1,3 +1,4 @@
+import { buildSwaggerConfig } from './bootstrap/swagger-config';
 // Tracing must be initialised before any other imports so that auto-instrumentation
 // can patch modules (http, typeorm, etc.) before they are first required.
 import './tracing';
@@ -95,14 +96,7 @@ async function bootstrap() {
   const nodeEnv = appConfig?.nodeEnv;
   const swaggerEnabled = appConfig?.swaggerEnabled;
   if (nodeEnv !== 'production' || swaggerEnabled) {
-    const swaggerConfig = new DocumentBuilder()
-      .setTitle('NexaFx API')
-      .setDescription('NexaFx financial platform REST API')
-      .setVersion('1.0')
-      .addBearerAuth()
-      // Documented paths are relative to the global prefix.
-      .addServer(`/${GLOBAL_PREFIX}`)
-      .build();
+    const swaggerConfig = buildSwaggerConfig();
 
     const document = SwaggerModule.createDocument(app, swaggerConfig);
     SwaggerModule.setup('api/docs', app, document, {

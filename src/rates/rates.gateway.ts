@@ -8,7 +8,7 @@ import {
 import { Server, Socket } from 'socket.io';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { wsCorsOptions } from '../config/ws-cors';
+import { wsAllowRequest, wsCorsOptions } from '../config/ws-cors';
 
 interface BufferedEvent {
   timestamp: number;
@@ -17,8 +17,14 @@ interface BufferedEvent {
 }
 
 const DEFAULT_REPLAY_WINDOW_MS = 5 * 60 * 1000;
+const REPLAY_INTERVAL_MS = 5000;
+const MAX_CONNECTIONS_PER_IP = 20;
 
-@WebSocketGateway({ namespace: '/rates', cors: wsCorsOptions })
+@WebSocketGateway({
+  namespace: '/rates',
+  cors: wsCorsOptions,
+  allowRequest: wsAllowRequest,
+})
 @Injectable()
 export class RatesGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
@@ -28,11 +34,22 @@ export class RatesGateway implements OnGatewayConnection, OnGatewayDisconnect {
   private eventBuffer: BufferedEvent[] = [];
   private currentRates: Map<string, number> = new Map();
   private readonly maxBufferSize = 1000;
+  private readonly lastReplayAt = new Map<string, number>();
+  private readonly connectionsByIp = new Map<string, Set<string>>();
 
   constructor(private readonly config: ConfigService) {}
 
   handleConnection(client: Socket): void {
     const clientId = client.id;
+    const ip = client.handshake?.address;
+    if (ip) {
+      const open = this.connectionsByIp.get(ip) ?? new Set<string>();
+      if (open.size >= MAX_CONNECTIONS_PER_IP) {
+        client.disconnect(true);
+        return;
+      }
+      this.connectionsByIp.set(ip, open.add(clientId));
+    }
     this.logger.log(`Client connected: ${clientId}`);
 
     const currentRates = Array.from(this.currentRates.entries()).map(([currencyPair, rate]) => ({
@@ -42,16 +59,34 @@ export class RatesGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   handleDisconnect(client: Socket): void {
+    this.lastReplayAt.delete(client.id);
+    const ip = client.handshake?.address;
+    const open = ip ? this.connectionsByIp.get(ip) : undefined;
+    open?.delete(client.id);
+    if (ip && open?.size === 0) this.connectionsByIp.delete(ip);
     this.logger.log(`Client disconnected: ${client.id}`);
   }
 
   @SubscribeMessage('requestReplay')
-  handleReplay(client: Socket, lastReceivedAt: number): void {
-    const replayWindowMs = this.config.get<number>('RATE_REPLAY_WINDOW_MS') ?? DEFAULT_REPLAY_WINDOW_MS;
-    const since = Math.max(Date.now() - replayWindowMs, lastReceivedAt || 0);
+  handleReplay(client: Socket, lastReceivedAt: unknown): void {
+    const value = lastReceivedAt ?? 0;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+      client.emit('rates.error', { message: 'since must be a timestamp' });
+      return;
+    }
+    const last = this.lastReplayAt.get(client.id);
+    if (last !== undefined && Date.now() - last < REPLAY_INTERVAL_MS) return;
 
-    const missed = this.eventBuffer.filter(e => e.timestamp > since);
+    const replayWindowMs =
+      this.config.get<number>('RATE_REPLAY_WINDOW_MS') ??
+      DEFAULT_REPLAY_WINDOW_MS;
+    const since = Math.max(Date.now() - replayWindowMs, value);
+
+    // The buffer is per instance: after reconnecting to another replica a
+    // client may see a different replay.
+    const missed = this.eventBuffer.filter((e) => e.timestamp > since);
     if (missed.length > 0) {
+      this.lastReplayAt.set(client.id, Date.now());
       client.emit('rates.replay', missed);
     }
   }

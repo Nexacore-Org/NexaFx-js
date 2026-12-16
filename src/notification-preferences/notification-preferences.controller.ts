@@ -1,4 +1,10 @@
 import {
+  ApiBearerAuth,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
+import {
   Controller,
   Get,
   Put,
@@ -20,18 +26,24 @@ interface AuthenticatedRequest {
 }
 
 @UseGuards(JwtAuthGuard)
+@ApiTags('notification preferences')
+@ApiBearerAuth('access-token')
 @Controller('notification-preferences')
 export class NotificationPreferencesController {
   constructor(
     private readonly preferencesService: NotificationPreferencesService,
   ) {}
 
+  @ApiOperation({ summary: 'Get preferences' })
+  @ApiOkResponse({ description: 'Success' })
   @Get()
   getPreferences(@Req() req: AuthenticatedRequest) {
     const userId = req.user?.sub ?? '';
     return this.preferencesService.getPreferences(userId);
   }
 
+  @ApiOperation({ summary: 'Update preferences' })
+  @ApiOkResponse({ description: 'Success' })
   @Put()
   @HttpCode(HttpStatus.OK)
   updatePreferences(
@@ -42,6 +54,8 @@ export class NotificationPreferencesController {
     return this.preferencesService.updatePreferences(userId, body.preferences);
   }
 
+  @ApiOperation({ summary: 'Patch preferences' })
+  @ApiOkResponse({ description: 'Success' })
   @Patch()
   @HttpCode(HttpStatus.OK)
   patchPreferences(

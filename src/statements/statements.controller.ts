@@ -1,4 +1,10 @@
 import {
+  ApiBearerAuth,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
+import {
   Controller,
   Get,
   Query,
@@ -19,11 +25,15 @@ type RequestWithUser = {
   };
 };
 
+@ApiTags('statements')
+@ApiBearerAuth('access-token')
 @Controller('statements')
 export class StatementsController {
   constructor(private readonly statementsService: StatementsService) {}
 
   @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Get statement' })
+  @ApiOkResponse({ description: 'Success' })
   @Get()
   async getStatement(
     @Req() request: RequestWithUser,

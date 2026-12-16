@@ -1,4 +1,11 @@
 import {
+  ApiBearerAuth,
+  ApiOkResponse,
+  ApiOperation,
+  ApiProduces,
+  ApiTags,
+} from '@nestjs/swagger';
+import {
   Controller,
   ForbiddenException,
   Get,
@@ -27,6 +34,8 @@ interface AuthenticatedRequest {
   };
 }
 
+@ApiTags('documents')
+@ApiBearerAuth('access-token')
 @Controller()
 export class DocumentsController {
   constructor(
@@ -36,6 +45,9 @@ export class DocumentsController {
   ) {}
 
   @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Download statement' })
+  @ApiProduces('application/pdf')
+  @ApiOkResponse({ description: 'Success' })
   @Get('statements/:userId')
   async downloadStatement(
     @Param('userId', ParseUUIDPipe) userId: string,
@@ -76,6 +88,9 @@ export class DocumentsController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Download receipt' })
+  @ApiProduces('application/pdf')
+  @ApiOkResponse({ description: 'Success' })
   @Get('transactions/:id/receipt')
   async downloadReceipt(
     @Param('id', ParseUUIDPipe) id: string,

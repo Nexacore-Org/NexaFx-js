@@ -1,3 +1,4 @@
+import { DomainEvent } from '../common/events/domain-events';
 import {
   Injectable,
   NotFoundException,
@@ -88,7 +89,7 @@ export class KycService {
     }
 
     try {
-      return await withTransaction(this.dataSource, async (manager) => {
+      const submitted = await withTransaction(this.dataSource, async (manager) => {
         const existing = await manager.findOne(KycDocument, {
           where: { userId: dto.userId, status: In(ACTIVE_STATUSES) },
         });
@@ -111,6 +112,8 @@ export class KycService {
         const doc = manager.create(KycDocument, toStore);
         return manager.save(KycDocument, doc);
       });
+      this.events.emit('kyc.submitted', { userId: dto.userId });
+      return submitted;
     } catch (err) {
       if (err instanceof DuplicateDocumentNumberError) {
         // Flag for review: the transaction has rolled back, so record it here.
@@ -185,6 +188,15 @@ export class KycService {
       reviewedBy: saved.reviewedBy,
       reviewedAt: saved.reviewedAt,
     });
+    if (saved.status === KycDocumentStatus.REJECTED) {
+      this.events.emit(DomainEvent.ADMIN_KYC_FAILED, {
+        type: 'kyc-failed',
+        severity: 'medium',
+        title: 'KYC rejected',
+        message: `KYC document ${saved.id} was rejected`,
+        metadata: { userId: saved.userId },
+      });
+    }
     return saved;
   }
 

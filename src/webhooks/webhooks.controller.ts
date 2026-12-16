@@ -34,7 +34,7 @@ interface AuthenticatedRequest {
 }
 
 @ApiTags('Webhooks')
-@ApiBearerAuth()
+@ApiBearerAuth('access-token')
 @Controller('webhooks')
 export class WebhooksController {
   constructor(
