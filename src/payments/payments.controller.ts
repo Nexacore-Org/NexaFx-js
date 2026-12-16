@@ -1,7 +1,7 @@
 import { Controller, Post, Get, Body, Param, Query, Headers, RawBodyRequest, Req } from '@nestjs/common';
 import { PaymentProviderService } from './payment-provider.service';
 
-@Controller('api/v1/payments')
+@Controller('payments')
 export class PaymentsController {
   constructor(private readonly paymentProviderService: PaymentProviderService) {}
 
@@ -41,5 +41,10 @@ export class PaymentsController {
   @Get('recurring')
   getRecurringPayments(@Query('userId') userId: string) {
     return this.paymentProviderService.getRecurringPayments(userId);
+  }
+
+  @Post('merchant/process')
+  processMerchantPayment(@Body() dto: { merchantId: string; customerId: string; amount: number; currency: string; orderId: string }) {
+    return this.paymentProviderService.processMerchantPayment(dto);
   }
 }

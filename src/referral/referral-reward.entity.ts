@@ -17,13 +17,22 @@ export enum RewardStatus {
 }
 
 @Entity('referral_rewards')
-@Index(['referralId'])
+@Index('IDX_referral_rewards_referral', ['referralId'])
+@Index(
+  'UQ_referral_rewards_referral_recipient',
+  ['referralId', 'recipientId'],
+  { unique: true },
+)
 export class ReferralReward {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
 
   @Column({ type: 'uuid' })
   referralId!: string;
+
+  /** Who receives this reward: the referrer or, optionally, the referee. */
+  @Column({ type: 'uuid' })
+  recipientId!: string;
 
   @Column({ type: 'simple-enum', enum: RewardType })
   rewardType!: RewardType;
@@ -34,7 +43,11 @@ export class ReferralReward {
   @Column({ length: 10 })
   currency!: string;
 
-  @Column({ type: 'simple-enum', enum: RewardStatus, default: RewardStatus.PENDING })
+  @Column({
+    type: 'simple-enum',
+    enum: RewardStatus,
+    default: RewardStatus.PENDING,
+  })
   status!: RewardStatus;
 
   @CreateDateColumn()

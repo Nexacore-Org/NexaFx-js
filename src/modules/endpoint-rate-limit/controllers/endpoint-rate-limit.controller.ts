@@ -8,6 +8,7 @@ import {
   UseGuards,
   HttpCode,
   HttpStatus,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { AdminGuard } from '../../auth/guards/admin.guard';
 import { EndpointRateLimitService } from '../services/endpoint-rate-limit.service';
@@ -33,7 +34,7 @@ export class EndpointRateLimitController {
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() dto: UpdateEndpointRateLimitDto) {
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateEndpointRateLimitDto) {
     return this.service.updateConfig(id, dto);
   }
 

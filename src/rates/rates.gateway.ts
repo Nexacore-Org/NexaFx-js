@@ -8,6 +8,7 @@ import {
 import { Server, Socket } from 'socket.io';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { wsCorsOptions } from '../config/ws-cors';
 
 interface BufferedEvent {
   timestamp: number;
@@ -17,7 +18,7 @@ interface BufferedEvent {
 
 const DEFAULT_REPLAY_WINDOW_MS = 5 * 60 * 1000;
 
-@WebSocketGateway({ namespace: '/rates', cors: true })
+@WebSocketGateway({ namespace: '/rates', cors: wsCorsOptions })
 @Injectable()
 export class RatesGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
@@ -53,6 +54,18 @@ export class RatesGateway implements OnGatewayConnection, OnGatewayDisconnect {
     if (missed.length > 0) {
       client.emit('rates.replay', missed);
     }
+  }
+
+  /**
+   * Seeds the current-rate snapshot without emitting or buffering an update.
+   * Used at startup so clients connecting before the first refresh cycle still
+   * receive real rates in `rates.current` rather than an empty array.
+   */
+  seedCurrentRates(rates: Array<{ currencyPair: string; rate: number }>): void {
+    for (const { currencyPair, rate } of rates) {
+      this.currentRates.set(currencyPair, rate);
+    }
+    this.logger.log(`Seeded ${rates.length} current rate(s)`);
   }
 
   broadcastRateUpdate(currencyPair: string, rate: number): void {

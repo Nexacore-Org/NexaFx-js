@@ -1,3 +1,4 @@
+import { ListScreeningsQueryDto } from './dto/list-screenings-query.dto';
 import {
   Controller,
   Get,
@@ -10,16 +11,16 @@ import {
   UseGuards,
   HttpCode,
   HttpStatus,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import {
   AmlScreeningService,
-  ScreenUserInput,
-  ScreenTransactionInput,
-  ScreeningFilters,
 } from './aml-screening.service';
-import { AmlRiskLevel } from './aml-screening.entity';
+import { ScreenTransactionDto, ScreenUserDto } from './dto/screen.dto';
+import { ReviewScreeningDto } from './dto/review-screening.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { AdminRoleGuard } from '../common/guards/admin-role.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { Role } from '../auth/enums/role.enum';
 
 interface AuthenticatedRequest {
   user?: {
@@ -27,56 +28,56 @@ interface AuthenticatedRequest {
   };
 }
 
-@Controller('api/v1')
+@Controller()
 export class AmlController {
   constructor(private readonly screeningService: AmlScreeningService) {}
 
+  @Roles(Role.ADMIN, Role.COMPLIANCE)
   @UseGuards(JwtAuthGuard)
   @Post('aml/screen/user')
   @HttpCode(HttpStatus.CREATED)
-  screenUser(@Body() input: ScreenUserInput) {
+  screenUser(@Body() input: ScreenUserDto) {
     return this.screeningService.screenUser(input);
   }
 
+  @Roles(Role.ADMIN, Role.COMPLIANCE)
   @UseGuards(JwtAuthGuard)
   @Post('aml/screen/transaction')
   @HttpCode(HttpStatus.CREATED)
-  screenTransaction(@Body() input: ScreenTransactionInput) {
+  screenTransaction(@Body() input: ScreenTransactionDto) {
     return this.screeningService.screenTransaction(input);
   }
 
-  @UseGuards(JwtAuthGuard, AdminRoleGuard)
+  @Roles(Role.ADMIN, Role.COMPLIANCE)
+  @UseGuards(JwtAuthGuard)
   @Get('admin/aml')
-  findAll(
-    @Query('userId') userId?: string,
-    @Query('riskLevel') riskLevel?: AmlRiskLevel,
-    @Query('page') page?: string,
-    @Query('limit') limit?: string,
-  ) {
-    const filters: ScreeningFilters = {
-      userId,
-      riskLevel,
-      page: page ? parseInt(page, 10) : undefined,
-      limit: limit ? parseInt(limit, 10) : undefined,
-    };
-    return this.screeningService.findAll(filters);
+  findAll(@Query() query: ListScreeningsQueryDto) {
+    const { userId, riskLevel, page, limit } = query;
+    return this.screeningService.findAll({ userId, riskLevel, page, limit });
   }
 
-  @UseGuards(JwtAuthGuard, AdminRoleGuard)
+  @Roles(Role.ADMIN, Role.COMPLIANCE)
+  @UseGuards(JwtAuthGuard)
   @Get('admin/aml/:id')
-  findById(@Param('id') id: string) {
+  findById(@Param('id', ParseUUIDPipe) id: string) {
     return this.screeningService.findById(id);
   }
 
-  @UseGuards(JwtAuthGuard, AdminRoleGuard)
+  @Roles(Role.ADMIN, Role.COMPLIANCE)
+  @UseGuards(JwtAuthGuard)
   @Patch('admin/aml/:id/review')
   @HttpCode(HttpStatus.OK)
   review(
-    @Param('id') id: string,
-    @Body() body: { notes: string },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: ReviewScreeningDto,
     @Req() req: AuthenticatedRequest,
   ) {
     const reviewedBy = req.user?.sub ?? '';
-    return this.screeningService.review(id, reviewedBy, body.notes);
+    return this.screeningService.review(
+      id,
+      reviewedBy,
+      body.notes ?? '',
+      body.disposition,
+    );
   }
 }

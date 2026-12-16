@@ -16,6 +16,7 @@ describe('AppModule', () => {
       JWT_SECRET: 'a'.repeat(32),
       REFRESH_TOKEN_SECRET: 'b'.repeat(32),
       OTP_SECRET: 'c'.repeat(32),
+      PROVIDER_WEBHOOK_SECRET: 'd'.repeat(32),
       MAIL_HOST: 'smtp.example.com',
       MAIL_PORT: '587',
       MAIL_USER: 'mailer@example.com',
@@ -47,7 +48,9 @@ describe('AppModule', () => {
     const mockForRootAsync = jest.fn(() => ({ module: 'BullModule' }));
     const mockRegisterQueue = jest.fn(() => ({ queue: 'default' }));
 
+    // Keep the real package (InjectQueue, Processor, Process, ...) and replace only BullModule.
     jest.doMock('@nestjs/bull', () => ({
+      ...jest.requireActual('@nestjs/bull'),
       BullModule: {
         forRootAsync: mockForRootAsync,
         registerQueue: mockRegisterQueue,
