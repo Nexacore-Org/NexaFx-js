@@ -9,8 +9,10 @@ function build(target: Record<string, unknown> | null, withJwt = true) {
   const audit = { log: jest.fn().mockResolvedValue(undefined) };
   const jwt = { sign: jest.fn().mockReturnValue('signed.jwt') };
   const service = new AdminService(
-    users as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any,
+    users as any, {} as any, {} as any, {} as any, {} as any, {} as any,
     audit as any,
+    undefined,
+    undefined,
     (withJwt ? jwt : undefined) as any,
   );
   return { service, users, audit, jwt };

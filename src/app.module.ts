@@ -19,7 +19,6 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { RateLimitModule } from './modules/rate-limit/rate-limit.module';
 import { AdminModule } from './admin/admin.module';
-import { AuthModule } from './modules/auth/auth.module';
 // NOTE: './modules/users/users.module' does not exist; the only UsersModule is at
 // './users/users.module', imported below as UpstreamUsersModule.
 // NOTE: every relative import below must resolve to a file on disk - `npm run
@@ -260,7 +259,6 @@ async function createCacheOptions(configService: ConfigService<Configuration>) {
     CurrenciesModule,
     TermsModule,
     StatementsModule,
-    AuthModule,
     CoreAuthModule,
     RateAlertHistoryModule,
     RateAlertsModule,
