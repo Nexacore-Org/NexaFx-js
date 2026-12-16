@@ -44,6 +44,8 @@ export class ArchivalService {
     cutoff.setMonth(cutoff.getMonth() - thresholdMonths);
 
     await this.ensureArchiveTable(target);
+    // Name every column: `SELECT *` breaks once a migration adds one to the source.
+    const columns = (await this.syncColumns(target)).map((name) => `"${name}"`).join(', ');
 
     let archived = 0;
     let batch: number;
@@ -61,8 +63,8 @@ export class ArchivalService {
           RETURNING *
         ),
         inserted AS (
-          INSERT INTO "${target.archiveTable}"
-          SELECT *, NOW() AS "archivedAt"
+          INSERT INTO "${target.archiveTable}" (${columns}, "archivedAt")
+          SELECT ${columns}, NOW()
           FROM moved
           RETURNING 1
         )
@@ -78,6 +80,23 @@ export class ArchivalService {
     this.logger.log(
       `Archived ${archived} records from ${target.sourceTable}`,
     );
+  }
+
+  /** Add columns the source gained since the archive was created; returns the source columns. */
+  private async syncColumns(target: ArchivalTarget): Promise<string[]> {
+    const columns: Array<{ name: string; type: string }> = await this.dataSource.query(
+      `SELECT attname AS name, format_type(atttypid, atttypmod) AS type
+       FROM pg_attribute
+       WHERE attrelid = to_regclass($1) AND attnum > 0 AND NOT attisdropped
+       ORDER BY attnum`,
+      [`"${target.sourceTable}"`],
+    );
+    for (const { name, type } of columns) {
+      await this.dataSource.query(
+        `ALTER TABLE "${target.archiveTable}" ADD COLUMN IF NOT EXISTS "${name}" ${type}`,
+      );
+    }
+    return columns.map((c) => c.name);
   }
 
   private async ensureArchiveTable(target: ArchivalTarget): Promise<void> {

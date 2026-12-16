@@ -10,6 +10,7 @@ import {
   UseGuards,
   HttpCode,
   HttpStatus,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import {
   AmlScreeningService,
@@ -69,7 +70,7 @@ export class AmlController {
   @Roles(Role.ADMIN, Role.COMPLIANCE)
   @UseGuards(JwtAuthGuard)
   @Get('admin/aml/:id')
-  findById(@Param('id') id: string) {
+  findById(@Param('id', ParseUUIDPipe) id: string) {
     return this.screeningService.findById(id);
   }
 
@@ -78,7 +79,7 @@ export class AmlController {
   @Patch('admin/aml/:id/review')
   @HttpCode(HttpStatus.OK)
   review(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() body: ReviewScreeningDto,
     @Req() req: AuthenticatedRequest,
   ) {

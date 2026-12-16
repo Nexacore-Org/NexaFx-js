@@ -9,6 +9,7 @@ import {
   Request,
   HttpCode,
   HttpStatus,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -56,7 +57,7 @@ export class BulkPaymentsController {
   @ApiOperation({ summary: 'Get a specific bulk payment with items' })
   @ApiParam({ name: 'id', description: 'Bulk payment UUID' })
   @ApiOkResponse({ description: 'Bulk payment details with items' })
-  async findOne(@Param('id') id: string, @Request() req: any) {
+  async findOne(@Param('id', ParseUUIDPipe) id: string, @Request() req: any) {
     const userId = req.user?.id;
     return this.bulkPaymentsService.findOne(id, userId);
   }

@@ -11,6 +11,7 @@ import {
   ValidationPipe,
   HttpCode,
   HttpStatus,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -68,7 +69,7 @@ export class SupportTicketsController {
   @ApiOperation({ summary: 'Get a support ticket by ID' })
   @ApiParam({ name: 'id', description: 'Support ticket UUID' })
   @ApiOkResponse({ description: 'Support ticket details' })
-  async findOne(@Param('id') id: string, @Request() req: AuthenticatedRequest) {
+  async findOne(@Param('id', ParseUUIDPipe) id: string, @Request() req: AuthenticatedRequest) {
     const userId = req.user?.id ?? req.user?.sub ?? '';
     return this.supportTicketsService.findOne(id, userId);
   }
@@ -79,7 +80,7 @@ export class SupportTicketsController {
   @ApiParam({ name: 'id', description: 'Support ticket UUID' })
   @ApiOkResponse({ description: 'Ticket assigned' })
   async assign(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body(ValidationPipe) dto: AssignTicketDto,
     @Request() req: AuthenticatedRequest,
   ) {
@@ -97,7 +98,7 @@ export class SupportTicketsController {
   @ApiOperation({ summary: 'Close your own support ticket' })
   @ApiParam({ name: 'id', description: 'Support ticket UUID' })
   @ApiOkResponse({ description: 'Ticket closed' })
-  async close(@Param('id') id: string, @Request() req: AuthenticatedRequest) {
+  async close(@Param('id', ParseUUIDPipe) id: string, @Request() req: AuthenticatedRequest) {
     const userId = req.user?.id ?? req.user?.sub ?? '';
     return this.supportTicketsService.close(id, userId);
   }
@@ -108,7 +109,7 @@ export class SupportTicketsController {
   @ApiParam({ name: 'id', description: 'Support ticket UUID' })
   @ApiCreatedResponse({ description: 'Message added' })
   async addMessage(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Request() req: AuthenticatedRequest,
     @Body(ValidationPipe) dto: CreateTicketMessageDto,
   ) {
@@ -121,7 +122,7 @@ export class SupportTicketsController {
   @ApiParam({ name: 'id', description: 'Support ticket UUID' })
   @ApiOkResponse({ description: 'Paginated list of messages' })
   async getMessages(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Request() req: AuthenticatedRequest,
     @Query(ValidationPipe) dto: ListTicketMessagesDto,
   ) {

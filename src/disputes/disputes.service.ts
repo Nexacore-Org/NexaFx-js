@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ConflictException, Logger } from '@nestjs/common';
 import { CronExpression } from '@nestjs/schedule';
 import { ClusterCron } from '../common/locks/cluster-cron.decorator';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -125,7 +125,7 @@ export class DisputesService {
     }
 
     if (dispute.status === 'resolved' || dispute.status === 'rejected') {
-      throw new Error('Cannot escalate a resolved or rejected dispute');
+      throw new ConflictException('Cannot escalate a resolved or rejected dispute');
     }
 
     dispute.escalationLevel += 1;

@@ -10,6 +10,7 @@ import {
   HttpCode,
   HttpStatus,
   UseGuards,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { KycService } from './kyc.service';
 import { SubmitKycRequestDto } from './dto/submit-kyc.dto';
@@ -45,7 +46,7 @@ export class KycController {
   @Post(':id/appeal')
   async appeal(
     @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: AppealKycRequestDto,
   ) {
     return this.kycService.toView(await this.kycService.appeal(id, dto.reason, req.user?.sub ?? ''));
@@ -56,7 +57,7 @@ export class KycController {
   @UseGuards(JwtAuthGuard, IpAllowlistGuard)
   @Patch(':id/review')
   async review(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ReviewKycRequestDto,
     @CurrentUser('id') reviewerId: string,
   ) {
@@ -67,7 +68,7 @@ export class KycController {
   @Get(':userId/expiry-status')
   checkExpiry(
     @Req() req: AuthenticatedRequest,
-    @Param('userId') userId: string,
+    @Param('userId', ParseUUIDPipe) userId: string,
   ) {
     if (req.user?.sub !== userId) {
       throw new ForbiddenException(
