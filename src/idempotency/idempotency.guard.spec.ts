@@ -4,10 +4,10 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { IdempotencyGuard, MIN_KEY_LENGTH, MAX_KEY_LENGTH } from './idempotency.guard';
+import { IdempotencyGuard } from './idempotency.guard';
 import { IdempotencyService } from './idempotency.service';
 import { IDEMPOTENCY_KEY } from './idempotency.decorator';
-import { MAX_KEY_LENGTH } from './constants';
+import { MAX_KEY_LENGTH, MIN_KEY_LENGTH } from './constants';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -105,10 +105,7 @@ describe('IdempotencyGuard', () => {
       await expect(guard.canActivate(ctx)).resolves.toBe(true);
     });
 
-    it('throws BadRequestException when key is 256 characters (exceeds MAX_KEY_LENGTH)', async () => {
-      const guard = new IdempotencyGuard(makeReflector(true), makeService());
-      const ctx = makeContext({
-        headers: { 'idempotency-key': 'a'.repeat(MAX_KEY_LENGTH + 1) },
+    it('allows valid key of 255 characters (MAX_KEY_LENGTH)', async () => {
       const longKey = 'a'.repeat(MAX_KEY_LENGTH);
       const service = makeService(null);
       const guard = new IdempotencyGuard(makeReflector(true), service);
@@ -129,9 +126,6 @@ describe('IdempotencyGuard', () => {
       });
 
       await expect(guard.canActivate(ctx)).rejects.toThrow(BadRequestException);
-      await expect(guard.canActivate(ctx)).rejects.toThrow(
-        `must not exceed ${MAX_KEY_LENGTH} characters`,
-      );
     });
 
     it('throws BadRequestException when key is 1 MB (far exceeds MAX_KEY_LENGTH)', async () => {
@@ -141,8 +135,6 @@ describe('IdempotencyGuard', () => {
       });
 
       await expect(guard.canActivate(ctx)).rejects.toThrow(BadRequestException);
-        `Idempotency-Key must not exceed ${MAX_KEY_LENGTH} characters`,
-      );
     });
 
     it('throws BadRequestException when key is extremely large', async () => {

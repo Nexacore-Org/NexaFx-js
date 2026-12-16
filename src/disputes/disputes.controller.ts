@@ -1,3 +1,4 @@
+import { PaginationDto } from '../common/dtos/pagination-query.dto';
 import {
   Body,
   Controller,
@@ -6,11 +7,10 @@ import {
   Patch,
   Post,
   Query,
-  Req,
   UseGuards,
+  ParseUUIDPipe,
 } from '@nestjs/common';
-import { Request } from 'express';
-import { IsEnum, IsNotEmpty, IsString, IsUUID } from 'class-validator';
+import { IsEnum, IsNotEmpty, IsString } from 'class-validator';
 import {
   ApiTags,
   ApiBearerAuth,
@@ -19,20 +19,16 @@ import {
   ApiCreatedResponse,
   ApiParam,
 } from '@nestjs/swagger';
-import { DisputesService, OpenDisputeDto } from './disputes.service';
+import { DisputesService } from './disputes.service';
 import { DisputeStatus } from './dispute.entity';
-import { JwtAuthGuard } from '../modules/auth/guards/jwt.guard';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { AdminRoleGuard } from '../common/guards/admin-role.guard';
-import { FileDisputeDto, DisputeMessageDto, EscalateDisputeDto } from './dto/dispute.dto';
-
-class OpenDisputeBody {
-  @IsUUID()
-  transactionId!: string;
-
-  @IsString()
-  @IsNotEmpty()
-  reason!: string;
-}
+import {
+  FileDisputeDto,
+  DisputeMessageDto,
+  EscalateDisputeDto,
+} from './dto/dispute.dto';
 
 class ResolveDisputeBody {
   @IsEnum([DisputeStatus.RESOLVED, DisputeStatus.REJECTED])
@@ -43,13 +39,9 @@ class ResolveDisputeBody {
   resolution!: string;
 }
 
-interface AuthenticatedRequest extends Request {
-  user: { id: string };
-}
-
 @ApiTags('Disputes')
 @ApiBearerAuth('access-token')
-@Controller('api/v1')
+@Controller()
 @UseGuards(JwtAuthGuard)
 export class DisputesController {
   constructor(private readonly disputesService: DisputesService) {}
@@ -57,29 +49,25 @@ export class DisputesController {
   @Post('disputes')
   @ApiOperation({ summary: 'File a new dispute' })
   @ApiCreatedResponse({ description: 'Dispute filed successfully' })
-  async fileDispute(@Req() req: any, @Body() dto: FileDisputeDto) {
-    const userId = req.user?.id;
+  async fileDispute(
+    @CurrentUser('id') userId: string,
+    @Body() dto: FileDisputeDto,
+  ) {
     return this.disputesService.fileDispute(userId, dto);
   }
 
   @Get('disputes')
   @ApiOperation({ summary: 'List disputes for the authenticated user' })
   @ApiOkResponse({ description: 'Paginated list of disputes' })
-  async findAll(
-    @Req() req: any,
-    @Query('page') page?: number,
-    @Query('limit') limit?: number,
-  ) {
-    const userId = req.user?.id;
-    return this.disputesService.findAllByUser(userId, page, limit);
+  async findAll(@CurrentUser('id') userId: string, @Query() query: PaginationDto) {
+    return this.disputesService.findAllByUser(userId, query.page, query.limit);
   }
 
   @Get('disputes/:id')
   @ApiOperation({ summary: 'Get a specific dispute with messages' })
   @ApiParam({ name: 'id', description: 'Dispute UUID' })
   @ApiOkResponse({ description: 'Dispute details with messages' })
-  async findOne(@Param('id') id: string, @Req() req: any) {
-    const userId = req.user?.id;
+  async findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') userId: string) {
     return this.disputesService.findOne(id, userId);
   }
 
@@ -88,11 +76,10 @@ export class DisputesController {
   @ApiParam({ name: 'id', description: 'Dispute UUID' })
   @ApiOkResponse({ description: 'Dispute escalated' })
   async escalate(
-    @Param('id') id: string,
-    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') userId: string,
     @Body() dto: EscalateDisputeDto,
   ) {
-    const userId = req.user?.id;
     return this.disputesService.escalate(id, userId, dto);
   }
 
@@ -101,11 +88,10 @@ export class DisputesController {
   @ApiParam({ name: 'id', description: 'Dispute UUID' })
   @ApiCreatedResponse({ description: 'Message added' })
   async addMessage(
-    @Param('id') id: string,
-    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') userId: string,
     @Body() dto: DisputeMessageDto,
   ) {
-    const userId = req.user?.id;
     return this.disputesService.addMessage(id, userId, 'user', dto);
   }
 
@@ -113,8 +99,7 @@ export class DisputesController {
   @ApiOperation({ summary: 'Resolve a dispute' })
   @ApiParam({ name: 'id', description: 'Dispute UUID' })
   @ApiOkResponse({ description: 'Dispute resolved' })
-  async resolve(@Param('id') id: string, @Req() req: any) {
-    const userId = req.user?.id;
+  async resolve(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') userId: string) {
     return this.disputesService.resolve(id, userId);
   }
 
@@ -122,8 +107,7 @@ export class DisputesController {
   @ApiOperation({ summary: 'Reject a dispute' })
   @ApiParam({ name: 'id', description: 'Dispute UUID' })
   @ApiOkResponse({ description: 'Dispute rejected' })
-  async reject(@Param('id') id: string, @Req() req: any) {
-    const userId = req.user?.id;
+  async reject(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') userId: string) {
     return this.disputesService.reject(id, userId);
   }
 
@@ -132,7 +116,10 @@ export class DisputesController {
   @ApiOperation({ summary: 'Admin: resolve or reject a dispute' })
   @ApiParam({ name: 'id', description: 'Dispute UUID' })
   @ApiOkResponse({ description: 'Dispute updated' })
-  async resolveDispute(@Param('id') id: string, @Body() body: ResolveDisputeBody) {
+  async resolveDispute(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: ResolveDisputeBody,
+  ) {
     return this.disputesService.resolveDispute(id, body);
   }
 }

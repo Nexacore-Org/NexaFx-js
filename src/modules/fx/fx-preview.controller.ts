@@ -1,5 +1,9 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { Controller, Get, Query, Req, UseGuards, BadRequestException } from '@nestjs/common';
+import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
+import { FxQuoteCache } from '../../fx/fx-quote-cache';
+import { ExchangeRateService } from '../../fx/exchange-rate.service';
+import { RequireFeature } from '../feature-flags/require-feature.decorator';
+import { FeatureFlag } from '../feature-flags/feature-flags.catalog';
 
 export interface FxPreviewResponse {
   fromCurrency: string;
@@ -16,25 +20,37 @@ export interface FxPreviewResponse {
  * FX rate preview — returns a locked 30-second rate quote before committing to a trade.
  * The quoteId can be passed to the FX conversion endpoint to use the locked rate.
  */
-@Controller('api/v1/fx')
+@Controller('fx')
 @UseGuards(JwtAuthGuard)
 export class FxPreviewController {
-  private readonly quoteCache = new Map<string, { rate: number; expiresAt: Date }>();
+  constructor(private readonly exchangeRates: ExchangeRateService) {}
 
   @Get('preview')
-  getPreview(
+  @RequireFeature(FeatureFlag.FX_TRADING)
+  async getPreview(
+    @Req() req: { user?: { id?: string; sub?: string } },
     @Query('from') from: string,
     @Query('to') to: string,
     @Query('amount') amount: string,
-  ): FxPreviewResponse {
+  ): Promise<FxPreviewResponse> {
+    const userId = req.user?.id ?? req.user?.sub;
+    if (!userId) {
+      throw new BadRequestException('An authenticated user is required to lock a quote');
+    }
     const fromAmount = parseFloat(amount ?? '0');
-    const rate = from === to ? 1.0 : parseFloat((0.85 + Math.random() * 0.3).toFixed(6));
+    // Live rate from ExchangeRateService instead of a random number (issue #1395).
+    const rate = from === to ? 1.0 : (await this.exchangeRates.getRate(from, to)).rate;
     const fee = parseFloat((fromAmount * 0.005).toFixed(8));
     const toAmount = parseFloat(((fromAmount - fee) * rate).toFixed(8));
-    const quoteId = `q_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-    const expiresAt = new Date(Date.now() + 30_000);
-
-    this.quoteCache.set(quoteId, { rate, expiresAt });
+    // The quote is bound to this user, pair and amount, has a random UUID id
+    // and can be redeemed once.
+    const { quoteId, expiresAt } = await FxQuoteCache.create({
+      userId,
+      fromCurrency: from ?? '',
+      toCurrency: to ?? '',
+      fromAmount,
+      rate,
+    });
 
     return {
       fromCurrency: from ?? '',

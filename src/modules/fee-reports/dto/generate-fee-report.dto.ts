@@ -1,5 +1,4 @@
-import { IsEnum, IsOptional, IsDateString, Type } from 'class-validator';
-import { Type as TransformType } from 'class-transformer';
+import { IsEnum, IsOptional, IsDateString } from 'class-validator';
 
 export class GenerateFeeReportDto {
   @IsEnum(['daily', 'weekly', 'monthly'])

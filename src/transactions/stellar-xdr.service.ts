@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, LessThan } from 'typeorm';
@@ -21,9 +21,12 @@ export class StellarXdrService {
   }
 
   async getXdr(transactionId: string, userId: string): Promise<string | null> {
-    const transaction = await this.transactionRepo.findOne(transactionId);
-    if (transaction?.userId !== userId) throw new Error('Unauthorized');
-    if (!transaction?.stellarXdr) return null;
+    const transaction = await this.transactionRepo.findOne({ where: { id: transactionId } });
+    if (!transaction) throw new NotFoundException('Transaction not found');
+    if (transaction.senderId !== userId && transaction.receiverId !== userId) {
+      throw new ForbiddenException('Not your transaction');
+    }
+    if (!transaction.stellarXdr) return null;
     return Buffer.from(transaction.stellarXdr, 'base64').toString();
   }
 

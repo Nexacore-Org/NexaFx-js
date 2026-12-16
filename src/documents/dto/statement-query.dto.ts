@@ -1,11 +1,5 @@
-import { IsISO8601, IsOptional } from 'class-validator';
-
-export class StatementQueryDto {
-  @IsOptional()
-  @IsISO8601()
-  from?: string;
-
-  @IsOptional()
-  @IsISO8601()
-  to?: string;
-}
+/**
+ * Kept for backwards-compatible imports: there is now a single statement
+ * query contract, owned by the statements module.
+ */
+export { StatementQueryDto, MAX_STATEMENT_RANGE_DAYS } from '../../statements/dto/statement-query.dto';

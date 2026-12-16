@@ -15,9 +15,12 @@
  * - redis: Redis cache settings
  * - rateLimit: Rate limiting settings
  */
+import { buildPostgresConnectionOptions } from './database-options';
+
 export default () => {
   // WALLET_ENCRYPTION_KEY is required and validated by Zod in env.validation.ts
   const walletKey = process.env.WALLET_ENCRYPTION_KEY!;
+  const dbConnection = buildPostgresConnectionOptions();
 
   const nodeEnv = process.env.NODE_ENV || 'development';
   const port = parseInt(process.env.PORT || '3000', 10);
@@ -120,14 +123,12 @@ export default () => {
       urlencoded: bodyLimitUrlencoded * 1024 * 1024,
     },
 
-    // Database configuration (validated via Zod in env.validation.ts)
+    // Database configuration (validated via Zod in env.validation.ts).
+    // Connection fields come from the same buildPostgresConnectionOptions()
+    // helper used by src/database/data-source.ts, so the running app and the
+    // CLI migration/seed path can't silently diverge (issue #1290).
     database: {
-      host: process.env.DB_HOST!,
-      port: dbPort,
-      username: process.env.DB_USER!,
-      password: process.env.DB_PASSWORD!,
-      database: process.env.DB_NAME!,
-      ssl: process.env.DB_SSL === 'true',
+      ...dbConnection,
       url: `postgresql://${process.env.DB_USER!}:${process.env.DB_PASSWORD!}@${process.env.DB_HOST!}:${dbPort}/${process.env.DB_NAME!}`,
     },
 
@@ -155,6 +156,7 @@ export default () => {
     // Wallet encryption configuration
     wallet: {
       encryptionKey: walletKey,
+      encryptionKeyVersion: process.env.WALLET_ENCRYPTION_KEY_VERSION,
     },
 
     // External API configuration
@@ -234,7 +236,10 @@ export default () => {
 
     // Push notification configuration
     push: {
+      // The legacy server key is no longer used to deliver FCM messages.
       fcmServerKey: process.env.FCM_SERVER_KEY || '',
+      fcmProjectId: process.env.FCM_PROJECT_ID || '',
+      fcmServiceAccountJson: process.env.FCM_SERVICE_ACCOUNT_JSON || '',
       apnsKeyId: process.env.APNS_KEY_ID || '',
       apnsTeamId: process.env.APNS_TEAM_ID || '',
       apnsBundleId: process.env.APNS_BUNDLE_ID || '',
@@ -246,6 +251,12 @@ export default () => {
       rewardAmount: parseFloat(process.env.REFERRAL_REWARD_AMOUNT || '10'),
       maxReferrals: parseInt(process.env.REFERRAL_MAX_REFERRALS || '100', 10),
       programActive: (process.env.REFERRAL_PROGRAM_ACTIVE || 'true') === 'true',
+      rewardCurrency: (
+        process.env.REFERRAL_REWARD_CURRENCY || 'USD'
+      ).toUpperCase(),
+      refereeRewardAmount: parseFloat(
+        process.env.REFERRAL_REFEREE_REWARD_AMOUNT || '0',
+      ),
     },
 
     // AML monitoring configuration
@@ -281,6 +292,16 @@ export default () => {
         10,
       ),
       riskScoreWeight: parseInt(process.env.AML_RISK_SCORE_WEIGHT || '30', 10),
+      highValueThresholdUsd: parseFloat(
+        process.env.AML_HIGH_VALUE_THRESHOLD_USD || '10000',
+      ),
+      criticalValueThresholdUsd: parseFloat(
+        process.env.AML_CRITICAL_VALUE_THRESHOLD_USD || '50000',
+      ),
+      watchlistPath: process.env.AML_WATCHLIST_PATH || '',
+      screeningSimilarityThreshold: parseFloat(
+        process.env.AML_SCREENING_SIMILARITY_THRESHOLD || '0.92',
+      ),
     },
     // FX configuration
     fx: {
@@ -294,9 +315,7 @@ export default () => {
 
     // Swap / FX slippage — validated via Zod; never read process.env directly
     swap: {
-      slippagePercent: parseFloat(
-        process.env.SWAP_SLIPPAGE_PERCENT || '0.005',
-      ),
+      slippagePercent: parseFloat(process.env.SWAP_SLIPPAGE_PERCENT || '0.005'),
       previewCacheTtlSeconds: parseInt(
         process.env.SWAP_PREVIEW_CACHE_TTL_SECONDS || '30',
         10,
@@ -309,6 +328,39 @@ export default () => {
         process.env.PENDING_TX_TIMEOUT_MINUTES || '30',
         10,
       ),
+      lockTtlMs: parseInt(
+        process.env.SCHEDULED_JOBS_LOCK_TTL_MS || '300000',
+        10,
+      ),
+      lockHeartbeatMs: parseInt(
+        process.env.SCHEDULED_JOBS_LOCK_HEARTBEAT_MS || '60000',
+        10,
+      ),
+      reconcileBatchSize: parseInt(
+        process.env.RECONCILE_BATCH_SIZE || '100',
+        10,
+      ),
+      reconcileTimeBudgetMs: parseInt(
+        process.env.RECONCILE_TIME_BUDGET_MS || String(4 * 60 * 1000),
+        10,
+      ),
+    },
+
+    rateAlerts: {
+      maxPerUser: parseInt(process.env.RATE_ALERTS_MAX_PER_USER || '20', 10),
+    },
+
+    scheduledReports: {
+      maxActivePerUser: parseInt(
+        process.env.SCHEDULED_REPORTS_MAX_ACTIVE_PER_USER || '10',
+        10,
+      ),
+      backoffMs: parseInt(
+        process.env.SCHEDULED_REPORTS_BACKOFF_MS || String(5 * 60 * 1000),
+        10,
+      ),
+    },
+
     // Auth-specific throttle limit (validated via Zod — must be a positive integer)
     throttleAuth: {
       limit: parseInt(process.env.THROTTLE_AUTH_LIMIT || '5', 10),

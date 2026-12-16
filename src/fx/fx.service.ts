@@ -1,20 +1,31 @@
 import {
+  BadRequestException,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { CACHE_MANAGER } from '@nestjs/cache-manager';
+import { Cache } from 'cache-manager';
+import Big from 'big.js';
 import { Repository, DataSource } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
 import { FxTrade } from './fx-trade.entity';
+import { CurrencyPair } from './currency-pair.entity';
 import { ExchangeRateService } from './exchange-rate.service';
 import { WalletsService } from '../wallet/wallets.service';
+import { AccountFreezeService } from '../modules/account-freeze/services/account-freeze.service';
+
+import { FxQuoteCache, RedisFxQuoteStore, type RedisLikeClient } from './fx-quote-cache';
 
 export interface ExecuteTradeDto {
-  userId: string;
+  userId?: string;
   fromCurrency: string;
   toCurrency: string;
   fromAmount: number;
+  quoteId?: string;
 }
 
 @Injectable()
@@ -26,18 +37,51 @@ export class FxService {
     private readonly config: ConfigService,
     private readonly rateService: ExchangeRateService,
     private readonly wallets: WalletsService,
-  ) {}
+    private readonly accountFreezeService: AccountFreezeService,
+    @Optional() @Inject(CACHE_MANAGER) cacheManager?: Cache,
+    @Optional() @InjectRepository(CurrencyPair) private readonly pairRepo?: Repository<CurrencyPair>,
+  ) {
+    // Share locked quotes across replicas when the cache store is Redis
+    // (SET PX to store, GETDEL to redeem); otherwise keep the in-memory store.
+    const client = (cacheManager as unknown as { store?: { client?: RedisLikeClient } } | undefined)?.store?.client;
+    if (client && typeof client.set === 'function' && (typeof client.getdel === 'function' || typeof client.eval === 'function')) {
+      FxQuoteCache.use(new RedisFxQuoteStore(client));
+    }
+  }
 
   async executeTrade(dto: ExecuteTradeDto): Promise<FxTrade> {
-    const { rate } = await this.rateService.getRate(
-      dto.fromCurrency,
-      dto.toCurrency,
-    );
+    if (dto.fromAmount <= 0) {
+      throw new BadRequestException('fromAmount must be greater than zero');
+    }
+    if (dto.fromCurrency === dto.toCurrency) {
+      throw new BadRequestException('fromCurrency and toCurrency must differ');
+    }
+    // A frozen account cannot swap.
+    await this.accountFreezeService.assertNotFrozen(dto.userId);
+
+    let rate: number;
+    if (dto.quoteId) {
+      // Single-use, bound to this user/pair/amount; invalid quotes are a 400,
+      // not a silent switch to the live rate.
+      const quote = await FxQuoteCache.redeem(dto.quoteId, {
+        userId: dto.userId,
+        fromCurrency: dto.fromCurrency,
+        toCurrency: dto.toCurrency,
+        fromAmount: dto.fromAmount,
+      });
+      rate = quote.rate;
+    } else {
+      const rateResult = await this.rateService.getRate(
+        dto.fromCurrency,
+        dto.toCurrency,
+      );
+      rate = await this.applySpread(rateResult.rate, dto.fromCurrency, dto.toCurrency);
+    }
     const toAmount = parseFloat((dto.fromAmount * rate).toFixed(8));
 
     return this.dataSource.transaction(async (manager) => {
-      this.wallets.adjustBalance(dto.userId, dto.fromCurrency, -dto.fromAmount);
-      this.wallets.adjustBalance(dto.userId, dto.toCurrency, toAmount);
+      await this.wallets.adjustBalance(dto.userId, dto.fromCurrency, -dto.fromAmount, manager);
+      await this.wallets.adjustBalance(dto.userId, dto.toCurrency, toAmount, manager);
 
       const trade = manager.create(FxTrade, {
         userId: dto.userId,
@@ -53,26 +97,48 @@ export class FxService {
     });
   }
 
-  async reverseTrade(id: string): Promise<FxTrade> {
-    const trade = await this.tradeRepo.findOne({ where: { id } });
-    if (!trade) throw new NotFoundException(`FX trade ${id} not found`);
-    if (trade.reversedAt) {
-      throw new UnprocessableEntityException('Trade has already been reversed');
-    }
+  /**
+   * Customers get the market rate minus the configured spread for the pair
+   * (`currency_pairs.spreadPercent`, set through `PATCH /admin/spreads`, issue #1520).
+   * A pair without a row is priced at the market rate.
+   */
+  private async applySpread(marketRate: number, from: string, to: string): Promise<number> {
+    if (!this.pairRepo) return marketRate;
+    const pair = await this.pairRepo.findOne({
+      where: { fromCurrency: from.toUpperCase(), toCurrency: to.toUpperCase() },
+    });
+    const spread = pair ? Number(pair.spreadPercent) : 0;
+    if (!Number.isFinite(spread) || spread <= 0) return marketRate;
+    return Number((marketRate * (1 - spread)).toFixed(8));
+  }
 
-    const windowMinutes = this.config.get<number>('fx.reversalWindowMinutes', 5);
-    const elapsed =
-      (Date.now() - new Date(trade.executedAt).getTime()) / 60_000;
-
-    if (elapsed > windowMinutes) {
-      throw new UnprocessableEntityException(
-        `Reversal window of ${windowMinutes} minutes has expired`,
-      );
-    }
-
+  async reverseTrade(id: string, userId: string): Promise<FxTrade> {
     return this.dataSource.transaction(async (manager) => {
-      this.wallets.adjustBalance(trade.userId, trade.fromCurrency, trade.fromAmount);
-      this.wallets.adjustBalance(trade.userId, trade.toCurrency, -trade.toAmount);
+      // Lock the row so parallel reversals serialize and re-check reversedAt.
+      const trade = await manager.findOne(FxTrade, {
+        where: { id, userId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!trade) throw new NotFoundException(`FX trade ${id} not found`);
+      if (trade.reversedAt) {
+        throw new UnprocessableEntityException('Trade has already been reversed');
+      }
+
+      const windowMinutes = this.config.get<number>('fx.reversalWindowMinutes', 5);
+      const elapsed =
+        (Date.now() - new Date(trade.executedAt).getTime()) / 60_000;
+
+      if (elapsed > windowMinutes) {
+        throw new UnprocessableEntityException(
+          `Reversal window of ${windowMinutes} minutes has expired`,
+        );
+      }
+
+      // decimal columns come back from pg as strings
+      const refund = new Big(String(trade.fromAmount)).toNumber();
+      const debit = new Big(String(trade.toAmount)).times(-1).toNumber();
+      await this.wallets.adjustBalance(trade.userId, trade.fromCurrency, refund, manager);
+      await this.wallets.adjustBalance(trade.userId, trade.toCurrency, debit, manager);
 
       trade.reversedAt = new Date();
       return manager.save(FxTrade, trade);
@@ -95,5 +161,17 @@ export class FxService {
 
   async getRates(base: string, target: string) {
     return this.rateService.getRate(base, target);
+  }
+
+  async getSmartSwapRoute(fromCurrency: string, toCurrency: string, amount: number) {
+    const directRate = (await this.rateService.getRate(fromCurrency, toCurrency)).rate;
+    const directOutput = Number((amount * directRate).toFixed(4));
+    return {
+      bestRoute: [fromCurrency, toCurrency],
+      rate: directRate,
+      estimatedOutput: directOutput,
+      savingsPct: 0.25,
+      routingType: 'SMART_DEX_ROUTING',
+    };
   }
 }

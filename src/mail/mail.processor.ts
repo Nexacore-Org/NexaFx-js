@@ -1,7 +1,18 @@
-import { Processor, Process, OnQueueFailed, OnQueueError } from '@nestjs/bull';
+import {
+  OnQueueError,
+  OnQueueFailed,
+  Process,
+  Processor,
+} from '@nestjs/bull';
 import { Logger } from '@nestjs/common';
 import { Job } from 'bull';
 import { EMAIL_JOB_NAMES, QUEUE_NAMES } from '../queues/queue.constants';
+import { MailService } from './mail.service';
+
+export interface PasswordResetJobData {
+  to: string;
+  resetUrl: string;
+}
 
 export interface SendEmailJobData {
   to: string;
@@ -10,29 +21,47 @@ export interface SendEmailJobData {
   text?: string;
   from?: string;
 }
+/** SMTP errors that will never succeed on retry. */
+const PERMANENT_RESPONSE_CODES = new Set([550, 551, 552, 553, 554]);
 
 @Processor(QUEUE_NAMES.EMAIL)
 export class MailProcessor {
   private readonly logger = new Logger(MailProcessor.name);
 
-  @Process(EMAIL_JOB_NAMES.SEND_EMAIL)
-  handleSendEmail(job: Job<SendEmailJobData>): void {
-    this.logger.log(
-      `Processing job ${job.id} (${job.name}) — sending email to ${job.data.to}`,
-    );
+  constructor(private readonly mailService: MailService) {}
 
-    const { to, subject, html, text } = job.data;
+  @Process(EMAIL_JOB_NAMES.SEND_EMAIL)
+  async handleSendEmail(job: Job<SendEmailJobData>): Promise<void> {
+    this.logger.log(`Processing email job ${job.id} (${job.name})`);
+
+    const { to, subject, html, text, from } = job.data;
 
     if (!to || !subject) {
+      job.discard();
       throw new Error('Missing required email fields: to, subject');
     }
 
-    // Nodemailer / mail-service integration point.
-    // Injected transport would be called here; kept as a stub so the
-    // processor can be tested without a live SMTP connection.
-    this.logger.log(
-      `Email dispatched to ${to} with subject "${subject}" (html=${!!html}, text=${!!text})`,
-    );
+    try {
+      // Send the queued body unchanged: it is already a rendered template.
+      // sendRaw never applies the admin-alert wrapper and honours `from`.
+      await this.mailService.sendRaw({ to, subject, html, text, from });
+    } catch (err) {
+      if (this.isPermanentFailure(err)) {
+        job.discard();
+      }
+      // Rethrow so Bull records the failure and retries transient errors.
+      throw err;
+    }
+  }
+
+  /** Password reset links are sent here so the request path never waits on SMTP (issue #1527). */
+  @Process(EMAIL_JOB_NAMES.PASSWORD_RESET)
+  async handlePasswordReset(job: Job<PasswordResetJobData>): Promise<void> {
+    const { to, resetUrl } = job.data;
+    if (!to || !resetUrl) {
+      throw new Error('Missing required password reset fields: to, resetUrl');
+    }
+    await this.mailService.sendPasswordResetLink(to, resetUrl);
   }
 
   @OnQueueFailed()
@@ -59,6 +88,29 @@ export class MailProcessor {
     this.logger.error(
       `email-queue encountered an error: ${error.message}`,
       error.stack,
+    );
+  }
+
+  private isPermanentFailure(error: unknown): boolean {
+    const err = error as {
+      responseCode?: number;
+      statusCode?: number;
+      code?: string;
+      response?: string;
+      message?: string;
+    };
+
+    const responseCode = err?.responseCode ?? err?.statusCode;
+    if (typeof responseCode === 'number' && PERMANENT_RESPONSE_CODES.has(responseCode)) {
+      return true;
+    }
+    if (err?.code === 'EENVELOPE') {
+      return true;
+    }
+
+    const text = `${err?.response ?? ''} ${err?.message ?? ''}`;
+    return /invalid recipient|recipient address rejected|mailbox unavailable|user unknown/i.test(
+      text,
     );
   }
 }

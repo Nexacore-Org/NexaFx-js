@@ -1,5 +1,6 @@
-import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { Injectable, NotFoundException, BadRequestException, ConflictException, Logger } from '@nestjs/common';
+import { CronExpression } from '@nestjs/schedule';
+import { ClusterCron } from '../common/locks/cluster-cron.decorator';
 import { InjectRepository } from '@nestjs/typeorm';
 import { LessThan, Repository } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -9,6 +10,7 @@ import { Dispute, DisputeStatus } from './dispute.entity';
 import { FileDisputeDto, DisputeMessageDto, EscalateDisputeDto } from './dto/dispute.dto';
 import { TransactionStatus } from '../transactions/transaction.entity';
 import { TransactionsService } from '../transactions/transactions.service';
+import { clampPaging } from '../common/dtos/pagination-query.dto';
 
 export interface OpenDisputeDto {
   transactionId: string;
@@ -69,7 +71,8 @@ export class DisputesService {
     };
   }
 
-  async findAllByUser(userId: string, page = 1, limit = 20) {
+  async findAllByUser(userId: string, rawPage?: number, rawLimit?: number) {
+    const { page, limit } = clampPaging(rawPage, rawLimit);
     const offset = (page - 1) * limit;
 
     const [items, total] = await this.disputeRepo.findAndCount({
@@ -124,7 +127,7 @@ export class DisputesService {
     }
 
     if (dispute.status === 'resolved' || dispute.status === 'rejected') {
-      throw new Error('Cannot escalate a resolved or rejected dispute');
+      throw new ConflictException('Cannot escalate a resolved or rejected dispute');
     }
 
     dispute.escalationLevel += 1;
@@ -157,8 +160,14 @@ export class DisputesService {
   }
 
   async addMessage(disputeId: string, userId: string, senderRole: 'user' | 'admin', dto: DisputeMessageDto) {
+    if (!userId) {
+      throw new NotFoundException('Dispute not found');
+    }
+
+    // Users may only post into their own disputes; admin senders are not
+    // scoped by owner. Anything not accessible to the caller is a 404.
     const dispute = await this.disputeRepo.findOne({
-      where: { id: disputeId },
+      where: senderRole === 'admin' ? { id: disputeId } : { id: disputeId, userId },
     });
 
     if (!dispute) {
@@ -181,12 +190,19 @@ export class DisputesService {
   }
 
   async resolve(id: string, userId: string) {
+    if (!userId) {
+      throw new NotFoundException('Dispute not found');
+    }
     const dispute = await this.disputeRepo.findOne({
-      where: { id },
+      where: { id, userId },
     });
 
     if (!dispute) {
       throw new NotFoundException('Dispute not found');
+    }
+
+    if (dispute.status === 'resolved' || dispute.status === 'rejected') {
+      throw new BadRequestException('Dispute is already closed');
     }
 
     dispute.status = 'resolved';
@@ -202,12 +218,19 @@ export class DisputesService {
   }
 
   async reject(id: string, userId: string) {
+    if (!userId) {
+      throw new NotFoundException('Dispute not found');
+    }
     const dispute = await this.disputeRepo.findOne({
-      where: { id },
+      where: { id, userId },
     });
 
     if (!dispute) {
       throw new NotFoundException('Dispute not found');
+    }
+
+    if (dispute.status === 'resolved' || dispute.status === 'rejected') {
+      throw new BadRequestException('Dispute is already closed');
     }
 
     dispute.status = 'rejected';
@@ -276,7 +299,7 @@ export class DisputesService {
     return dispute;
   }
 
-  @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
+  @ClusterCron(CronExpression.EVERY_DAY_AT_MIDNIGHT, 'disputes:auto-close-stale')
   async autoCloseStaleDisputes(): Promise<void> {
     const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const stale = await this.disputeV2Repo.find({

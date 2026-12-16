@@ -1,4 +1,6 @@
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { IsOptional, IsString } from 'class-validator';
+import { PaginationDto } from '../../../common/dtos/pagination-query.dto';
 import { AdminGuard } from '../../auth/guards/admin.guard';
 
 interface AmlAlertEntry {
@@ -14,21 +16,20 @@ interface AmlAlertEntry {
  * Admin endpoint exposing the AML alerts review queue.
  * Requires ADMIN role.
  */
+class AmlAlertsQueryDto extends PaginationDto {
+  @IsOptional()
+  @IsString()
+  status?: string;
+}
+
 @Controller('admin/aml-alerts')
 @UseGuards(AdminGuard)
 export class AmlAlertsController {
   @Get()
   getAmlAlerts(
-    @Query('page') page = '1',
-    @Query('limit') limit = '20',
-    @Query('status') status?: string,
+    @Query() query: AmlAlertsQueryDto,
   ): { data: AmlAlertEntry[]; total: number; page: number; limit: number } {
     // Returns empty queue stub — wired to AML service in a full implementation
-    return {
-      data: [],
-      total: 0,
-      page: parseInt(page, 10),
-      limit: parseInt(limit, 10),
-    };
+    return { data: [], total: 0, page: query.page ?? 1, limit: query.limit ?? 20 };
   }
 }
