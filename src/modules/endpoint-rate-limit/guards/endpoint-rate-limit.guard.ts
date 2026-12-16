@@ -54,7 +54,7 @@ export class EndpointRateLimitGuard implements CanActivate {
       if (error instanceof HttpException) {
         throw error;
       }
-      this.logger.error(`Endpoint rate limit check failed: ${error.message}`);
+      this.logger.error(`Endpoint rate limit check failed: ${error instanceof Error ? error.message : String(error)}`);
       throw new HttpException(
         {
           statusCode: HttpStatus.INTERNAL_SERVER_ERROR,

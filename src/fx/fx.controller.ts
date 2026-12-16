@@ -19,7 +19,7 @@ import { RequireFeature } from '../modules/feature-flags/require-feature.decorat
 import { FeatureFlag } from '../modules/feature-flags/feature-flags.catalog';
 
 const exchangeRateCacheTtlSeconds = parseInt(
-  process.env.EXCHANGE_RATES_CACHE_TTL_SECONDS ||
+  process.env.EXCHANGE_RATE_CACHE_TTL ||
     process.env.CACHE_EXCHANGE_RATE_TTL_SECONDS ||
     '60',
   10,
