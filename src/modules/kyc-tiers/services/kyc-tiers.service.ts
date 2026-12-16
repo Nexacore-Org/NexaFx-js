@@ -204,7 +204,7 @@ export class KycTiersService {
         status: 'rejected',
         reviewedBy: adminId,
         reviewedAt: new Date(),
-        documents: { ...upgrade.documents, rejectionReason: reason },
+        documents: { ...upgrade.documents, ...(reason ? { rejectionReason: reason } : {}) },
       },
     );
     if (!claimed.affected) {

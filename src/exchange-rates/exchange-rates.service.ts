@@ -47,7 +47,7 @@ export class ExchangeRatesService implements OnModuleInit {
       );
     } catch (error) {
       this.logger.warn(
-        `Unable to seed live rate snapshot at startup: ${error.message}`,
+        `Unable to seed live rate snapshot at startup: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   }
