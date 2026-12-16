@@ -8,6 +8,7 @@ import {
   Post,
   Query,
   UseGuards,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { IsEnum, IsNotEmpty, IsString } from 'class-validator';
 import {
@@ -71,7 +72,7 @@ export class DisputesController {
   @ApiOperation({ summary: 'Get a specific dispute with messages' })
   @ApiParam({ name: 'id', description: 'Dispute UUID' })
   @ApiOkResponse({ description: 'Dispute details with messages' })
-  async findOne(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
+  async findOne(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest) {
     const userId = (req.user.sub ?? req.user.id) as string;
     return this.disputesService.findOne(id, userId);
   }
@@ -81,7 +82,7 @@ export class DisputesController {
   @ApiParam({ name: 'id', description: 'Dispute UUID' })
   @ApiOkResponse({ description: 'Dispute escalated' })
   async escalate(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('id') userId: string,
     @Body() dto: EscalateDisputeDto,
   ) {
@@ -94,7 +95,7 @@ export class DisputesController {
   @ApiParam({ name: 'id', description: 'Dispute UUID' })
   @ApiCreatedResponse({ description: 'Message added' })
   async addMessage(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('id') userId: string,
     @Body() dto: DisputeMessageDto,
   ) {
@@ -106,8 +107,8 @@ export class DisputesController {
   @ApiOperation({ summary: 'Resolve a dispute' })
   @ApiParam({ name: 'id', description: 'Dispute UUID' })
   @ApiOkResponse({ description: 'Dispute resolved' })
-  async resolve(@Param('id') id: string, @CurrentUser('id') userId: string) {
-  async resolve(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
+  async resolve(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') userId: string) {
+  async resolve(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest) {
     const userId = (req.user.sub ?? req.user.id) as string;
     return this.disputesService.resolve(id, userId);
   }
@@ -116,8 +117,8 @@ export class DisputesController {
   @ApiOperation({ summary: 'Reject a dispute' })
   @ApiParam({ name: 'id', description: 'Dispute UUID' })
   @ApiOkResponse({ description: 'Dispute rejected' })
-  async reject(@Param('id') id: string, @CurrentUser('id') userId: string) {
-  async reject(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
+  async reject(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') userId: string) {
+  async reject(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest) {
     const userId = (req.user.sub ?? req.user.id) as string;
     return this.disputesService.reject(id, userId);
   }
@@ -128,7 +129,7 @@ export class DisputesController {
   @ApiParam({ name: 'id', description: 'Dispute UUID' })
   @ApiOkResponse({ description: 'Dispute updated' })
   async resolveDispute(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() body: ResolveDisputeBody,
   ) {
     return this.disputesService.resolveDispute(id, body);

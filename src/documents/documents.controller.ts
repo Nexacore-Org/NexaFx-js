@@ -9,6 +9,7 @@ import {
   Res,
   UnauthorizedException,
   UseGuards,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -37,7 +38,7 @@ export class DocumentsController {
   @UseGuards(JwtAuthGuard)
   @Get('statements/:userId')
   async downloadStatement(
-    @Param('userId') userId: string,
+    @Param('userId', ParseUUIDPipe) userId: string,
     @Query() query: StatementQueryDto,
     @Req() request: AuthenticatedRequest,
     @Res() res: Response,
@@ -77,7 +78,7 @@ export class DocumentsController {
   @UseGuards(JwtAuthGuard)
   @Get('transactions/:id/receipt')
   async downloadReceipt(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Req() request: AuthenticatedRequest,
     @Res() res: Response,
   ) {

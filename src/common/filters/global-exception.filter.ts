@@ -1,6 +1,7 @@
 import { ExceptionFilter, Catch, ArgumentsHost, HttpException, HttpStatus } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { Logger } from '@nestjs/common';
+import { QueryFailedError } from 'typeorm';
 import { REDACTED, isSensitiveField, maskBody, redactUrl } from '../utils/redact';
 import { REDACTED, isSensitiveField, maskBody } from '../utils/redact';
 import { getCorrelationId } from '../middleware/correlation-id.storage';
@@ -13,6 +14,13 @@ export { REDACTED, isSensitiveField };
  * an exception payload is dropped.
  */
 export const PASSTHROUGH_FIELDS = ['requiresAction', 'version', 'submissionId', 'errors', 'code'] as const;
+
+/** Postgres error codes that are the caller's fault. SQL text is never forwarded. */
+const DB_ERRORS: Record<string, { status: number; message: string }> = {
+  '23505': { status: HttpStatus.CONFLICT, message: 'Resource already exists' },
+  '23503': { status: HttpStatus.CONFLICT, message: 'Related resource conflict' },
+  '22P02': { status: HttpStatus.BAD_REQUEST, message: 'Invalid input syntax' },
+};
 
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
@@ -29,6 +37,9 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     if (exception instanceof HttpException) {
       status = exception.getStatus();
       message = exception.getResponse();
+    } else if (exception instanceof QueryFailedError && this.dbErrorOf(exception)) {
+      ({ status, message } = this.dbErrorOf(exception)!);
+      this.logger.warn(`Database constraint error: ${exception.message}`);
     } else {
       status = HttpStatus.INTERNAL_SERVER_ERROR;
       message = 'Internal server error';
@@ -80,6 +91,11 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     }
 
     response.status(status).json(errorResponse);
+  }
+
+  private dbErrorOf(error: QueryFailedError) {
+    const code = (error.driverError as { code?: string } | undefined)?.code;
+    return code ? DB_ERRORS[code] : undefined;
   }
 
   /** Resolve a client-safe message; ValidationPipe array messages are kept as arrays. */

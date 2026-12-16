@@ -8,6 +8,7 @@ import {
   HttpCode,
   HttpStatus,
   Header,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { CacheInterceptor, CacheTTL } from '@nestjs/cache-manager';
 import { UseInterceptors } from '@nestjs/common';
@@ -50,7 +51,7 @@ export class FxController {
   @Post('trades/:id/reverse')
   @RequireFeature(FeatureFlag.FX_TRADING)
   @IdempotentRoute()
-  reverseTrade(@Param('id') id: string, @CurrentUser('sub') userId: string) {
+  reverseTrade(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
     return this.fxService.reverseTrade(id, userId);
   }
 
