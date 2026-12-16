@@ -1,6 +1,12 @@
 import { NormalizeEmail } from '../../common/decorators/normalize-email.decorator';
-import { ApiProperty } from '@nestjs/swagger';
-import { IsEmail, IsNotEmpty, IsString, MaxLength } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  IsEmail,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
 import { DEFAULT_PASSWORD_POLICY } from '../password-policy.service';
 
 export class RegisterDto {
@@ -34,4 +40,10 @@ export class RegisterDto {
   @IsNotEmpty()
   @MaxLength(100)
   lastName!: string;
+
+  @ApiPropertyOptional({ example: 'REF-ABCD1234' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  referralCode?: string;
 }

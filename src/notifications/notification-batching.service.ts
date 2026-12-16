@@ -1,4 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bull';
+import type { Queue } from 'bull';
+import { randomUUID } from 'crypto';
+import { QUEUE_NAMES } from '../queues/queue.constants';
+import { PUSH_DELIVERY_JOB } from './push/push-delivery';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -35,7 +40,33 @@ export class NotificationBatchingService {
     private readonly prefRepo: Repository<NotificationPreference>,
     private readonly pushService: PushNotificationService,
     private readonly preferencesService: NotificationPreferencesService,
+    @Optional()
+    @InjectQueue(QUEUE_NAMES.NOTIFICATION)
+    private readonly queue?: Queue,
   ) {}
+
+  /** One retryable job per device; sends inline when Bull is disabled. */
+  private async sendPush(
+    userId: string,
+    eventType: NotificationEventType,
+    payload: PushPayload,
+  ): Promise<void> {
+    if (!this.queue) {
+      await this.pushService.sendToUser(userId, payload);
+      return;
+    }
+    const transactionId = payload.data?.transactionId;
+    const dedupeKey = transactionId
+      ? `${eventType}:${payload.title}:${transactionId}`
+      : randomUUID();
+    for (const tokenId of await this.pushService.listTokenIds(userId)) {
+      await this.queue.add(
+        PUSH_DELIVERY_JOB,
+        { userId, tokenId, payload, dedupeKey },
+        { jobId: `${dedupeKey}:${tokenId}` },
+      );
+    }
+  }
 
   private get batchWindowMs(): number {
     return this.config.get<number>(
@@ -107,7 +138,7 @@ export class NotificationBatchingService {
         eventType,
       );
       if (shouldPush) {
-        await this.pushService.sendToUser(userId, payload);
+        await this.sendPush(userId, eventType, payload);
       }
     } catch (err: any) {
       this.logger.error(`Failed to send push notification: ${err.message}`);
@@ -143,7 +174,7 @@ export class NotificationBatchingService {
                   body: `${latest.payload.body} (+${deduped.length - 1} more)`,
                 }
               : latest.payload;
-          await this.pushService.sendToUser(userId, batchPayload);
+          await this.sendPush(userId, eventType, batchPayload);
         }
       } catch (err: any) {
         this.logger.error(`Failed to send batched push: ${err.message}`);

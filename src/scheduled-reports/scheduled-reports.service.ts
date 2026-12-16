@@ -207,8 +207,35 @@ export class ScheduledReportsService {
           this.config.get<number>('scheduledReports.backoffMs') ??
           DEFAULT_BACKOFF_MS;
         report.nextRunAt = new Date(now.getTime() + backoffMs);
+        await this.deactivateIfAlwaysFailing(report);
         await this.reportRepo.save(report);
       }
+    }
+  }
+
+  /** Stops failure rows piling up for a report that can never succeed. */
+  private async deactivateIfAlwaysFailing(
+    report: ScheduledReport,
+  ): Promise<void> {
+    const max =
+      this.config.get<number>('scheduledReports.maxConsecutiveFailures') ?? 10;
+    if (!(max > 0)) return;
+    try {
+      const recent = await this.runRepo.find({
+        where: { reportId: report.id },
+        order: { createdAt: 'DESC' },
+        take: max,
+      });
+      const allFailed =
+        recent.length >= max &&
+        recent.every((run) => run.status === ScheduledReportRunStatus.FAILED);
+      if (!allFailed) return;
+      report.isActive = false;
+      await this.delivery.notifyDeactivated(report, max);
+    } catch (error) {
+      this.logger.error(
+        `Failure cap check for scheduled report ${report.id} failed: ${(error as Error).message}`,
+      );
     }
   }
 

@@ -40,4 +40,21 @@ export class ScheduledReportDeliveryService {
       await this.mailService.sendRaw(payload);
     }
   }
+
+  async notifyDeactivated(
+    report: ScheduledReport,
+    failures: number,
+  ): Promise<void> {
+    const user = await this.usersService.findById(report.userId);
+    const text = `Your ${report.reportType} report failed ${failures} times in a row and has been switched off. You can turn it on again from your NexaFx account.`;
+    const payload: RawEmail = {
+      to: user.email,
+      subject: 'A NexaFx scheduled report was switched off',
+      text,
+      html: `<p>${escapeHtml(text)}</p>`,
+    };
+    if (!(await this.emailQueue.enqueue(payload))) {
+      await this.mailService.sendRaw(payload);
+    }
+  }
 }

@@ -31,7 +31,7 @@ const config = { endpoint: '/api/v1/auth/login', method: 'POST', maxRequests: 2,
 
 const makeService = (redis: FakeRedis) =>
   new EndpointRateLimitService(
-    { findOne: jest.fn().mockResolvedValue(config) } as any,
+    { find: jest.fn().mockResolvedValue([config]) } as any,
     redis as any,
   );
 
@@ -59,5 +59,49 @@ describe('EndpointRateLimitService.checkRateLimit', () => {
     await instanceB.checkRateLimit(config.endpoint, 'POST', 'user:abc');
 
     expect((await instanceA.checkRateLimit(config.endpoint, 'POST', 'user:abc')).allowed).toBe(false);
+  });
+});
+
+describe('EndpointRateLimitService config cache and Redis failures', () => {
+  const failing = {
+    eval: jest.fn().mockRejectedValue(new Error('redis down')),
+  };
+  const serviceFor = (row: object, repo: Record<string, jest.Mock> = {}) => {
+    const full = { find: jest.fn().mockResolvedValue([row]), ...repo };
+    return {
+      repo: full,
+      service: new EndpointRateLimitService(full as any, failing as any),
+    };
+  };
+
+  it('allows the request when the config fails open', async () => {
+    const { service } = serviceFor({ ...config, failOpen: true });
+    const result = await service.checkRateLimit(config.endpoint, 'POST');
+    expect(result.allowed).toBe(true);
+  });
+
+  it('propagates the error when the config fails closed', async () => {
+    const { service } = serviceFor({ ...config, failOpen: false });
+    await expect(
+      service.checkRateLimit(config.endpoint, 'POST'),
+    ).rejects.toThrow('redis down');
+  });
+
+  it('queries once per TTL and again after a config is created', async () => {
+    const { service, repo } = serviceFor(
+      { ...config, failOpen: true },
+      {
+        create: jest.fn((row) => row),
+        save: jest.fn((row) => Promise.resolve(row)),
+      },
+    );
+
+    await service.checkRateLimit(config.endpoint, 'POST');
+    await service.checkRateLimit(config.endpoint, 'POST');
+    expect(repo.find).toHaveBeenCalledTimes(1);
+
+    await service.createConfig({ ...config, method: 'GET' });
+    await service.checkRateLimit(config.endpoint, 'POST');
+    expect(repo.find).toHaveBeenCalledTimes(2);
   });
 });
