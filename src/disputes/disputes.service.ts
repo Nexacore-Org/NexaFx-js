@@ -10,6 +10,7 @@ import { Dispute, DisputeStatus } from './dispute.entity';
 import { FileDisputeDto, DisputeMessageDto, EscalateDisputeDto } from './dto/dispute.dto';
 import { TransactionStatus } from '../transactions/transaction.entity';
 import { TransactionsService } from '../transactions/transactions.service';
+import { clampPaging } from '../common/dtos/pagination-query.dto';
 
 export interface OpenDisputeDto {
   transactionId: string;
@@ -70,7 +71,8 @@ export class DisputesService {
     };
   }
 
-  async findAllByUser(userId: string, page = 1, limit = 20) {
+  async findAllByUser(userId: string, rawPage?: number, rawLimit?: number) {
+    const { page, limit } = clampPaging(rawPage, rawLimit);
     const offset = (page - 1) * limit;
 
     const [items, total] = await this.disputeRepo.findAndCount({
