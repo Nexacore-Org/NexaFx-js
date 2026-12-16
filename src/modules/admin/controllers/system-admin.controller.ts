@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import {
   Controller,
   Post,
@@ -19,6 +20,7 @@ import { AuditService } from '../../../audit/audit.service';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { FundWalletDto } from '../dto/fund-wallet.dto';
 
+@ApiTags('system admin')
 @Controller('admin')
 export class SystemAdminController {
   private readonly logger = new Logger(SystemAdminController.name);

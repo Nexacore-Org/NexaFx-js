@@ -19,7 +19,14 @@ export class CurrencyPair {
   @Column({ length: 10 })
   toCurrency: string;
 
-  @Column({ type: 'decimal', precision: 5, scale: 4, default: 0.005 })
+  /** A fraction, not a percentage: 0.005 is 0.5%. */
+  @Column({
+    type: 'decimal',
+    precision: 5,
+    scale: 4,
+    default: 0.005,
+    comment: 'Fraction: 0.005 = 0.5%',
+  })
   spreadPercent: number;
 
   @Column({ default: true })

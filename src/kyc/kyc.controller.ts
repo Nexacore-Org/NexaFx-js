@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import {
   Controller,
   Post,
@@ -29,6 +30,7 @@ interface AuthenticatedRequest {
 }
 
 @UseGuards(JwtAuthGuard)
+@ApiTags('kyc')
 @Controller('kyc')
 export class KycController {
   constructor(private readonly kycService: KycService) {}

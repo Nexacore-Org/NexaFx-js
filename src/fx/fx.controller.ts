@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import {
   Controller,
   Post,
@@ -25,6 +26,7 @@ const exchangeRateCacheTtlSeconds = parseInt(
   10,
 );
 
+@ApiTags('fx')
 @Controller('fx')
 export class FxController {
   constructor(private readonly fxService: FxService) {}

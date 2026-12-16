@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import {
   Controller,
   Post,
@@ -18,6 +19,7 @@ import { UserDeactivationService } from '../services/user-deactivation.service';
 import { DeactivateUserDto, DeactivationHistoryQueryDto } from '../dto/user-deactivation.dto';
 
 /** Same guard stack as the other admin routes (issue #1523). */
+@ApiTags('user deactivation')
 @Controller('admin/users/:id')
 @UseGuards(JwtAuthGuard, AdminRoleGuard, IpAllowlistGuard)
 export class UserDeactivationController {

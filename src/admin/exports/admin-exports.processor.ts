@@ -2,7 +2,10 @@ import { Process, Processor } from '@nestjs/bull';
 import { Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Job } from 'bull';
-import { createWriteStream } from 'fs';
+import { once } from 'events';
+import { createWriteStream, WriteStream } from 'fs';
+import { rm } from 'fs/promises';
+import { finished } from 'stream/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { Repository } from 'typeorm';
@@ -32,22 +35,68 @@ export class AdminExportsProcessor {
     job: Job<ExportTransactionsJobData>,
   ): Promise<{ downloadUrl: string; expiresAt: Date }> {
     const { from, to, status, currency, requestedByEmail } = job.data;
+    const fromDate = new Date(from);
+    const toDate = new Date(to);
+    if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime())) {
+      throw new Error(`Export job ${job.id} has an invalid date range`);
+    }
+
     const tmpPath = join(tmpdir(), `export-${job.id}.csv`);
     const out = createWriteStream(tmpPath);
-    out.write(CSV_HEADER + '\n');
+    // Settles on finish or on the first stream error, so ENOSPC/EACCES fail
+    // the job instead of crashing the worker as an unhandled 'error' event.
+    const written = finished(out);
+    written.catch(() => undefined);
+
+    try {
+      return await this.writeExport(job, out, written, tmpPath, {
+        fromDate,
+        toDate,
+        status,
+        currency,
+        requestedByEmail,
+      });
+    } catch (error) {
+      out.destroy();
+      await rm(tmpPath, { force: true });
+      throw error;
+    }
+  }
+
+  /** Waits for the buffer to drain so a slow disk cannot exhaust memory. */
+  private async write(out: WriteStream, chunk: string): Promise<void> {
+    if (out.errored) throw out.errored;
+    if (!out.write(chunk)) await once(out, 'drain');
+  }
+
+  private async writeExport(
+    job: Job<ExportTransactionsJobData>,
+    out: WriteStream,
+    written: Promise<void>,
+    tmpPath: string,
+    filter: {
+      fromDate: Date;
+      toDate: Date;
+      status?: ExportTransactionsJobData['status'];
+      currency?: ExportTransactionsJobData['currency'];
+      requestedByEmail: ExportTransactionsJobData['requestedByEmail'];
+    },
+  ): Promise<{ downloadUrl: string; expiresAt: Date }> {
+    const { fromDate, toDate, status, currency, requestedByEmail } = filter;
+    await this.write(out, CSV_HEADER + '\n');
 
     // Snapshot the upper bound so rows inserted during a long export cannot
     // shift or extend the result, then page with a keyset on (createdAt, id):
     // OFFSET paging over a non-unique createdAt can duplicate or skip rows.
     const jobStartedAt = new Date();
-    const upperBound = new Date(Math.min(new Date(to).getTime(), jobStartedAt.getTime()));
+    const upperBound = new Date(Math.min(toDate.getTime(), jobStartedAt.getTime()));
 
     let cursor: { createdAt: Date; id: string } | null = null;
     let count = 0;
     for (;;) {
       const qb = this.txRepo
         .createQueryBuilder('t')
-        .where('t.createdAt >= :from', { from: new Date(from) })
+        .where('t.createdAt >= :from', { from: fromDate })
         .andWhere('t.createdAt <= :to', { to: upperBound });
       if (status) qb.andWhere('t.status = :status', { status });
       if (currency) qb.andWhere('t.currency = :currency', { currency });
@@ -63,7 +112,8 @@ export class AdminExportsProcessor {
       if (batch.length === 0) break;
 
       for (const tx of batch) {
-        out.write(
+        await this.write(
+          out,
           [
             tx.id,
             tx.senderId,
@@ -89,9 +139,8 @@ export class AdminExportsProcessor {
       if (batch.length < BATCH_SIZE) break;
     }
 
-    await new Promise<void>((resolve, reject) =>
-      out.end((err?: Error) => (err ? reject(err) : resolve())),
-    );
+    out.end();
+    await written;
 
     const { downloadUrl, expiresAt } = this.storage.store(
       tmpPath,

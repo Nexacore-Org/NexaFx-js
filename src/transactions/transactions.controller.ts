@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import { ApiKeyAllowed, ApiKeyScope } from '../modules/api-keys/api-key-scopes';
 import {
   Controller,
@@ -52,6 +53,7 @@ interface AuthenticatedRequest {
   };
 }
 
+@ApiTags('transactions')
 @Controller('transactions')
 export class TransactionsController {
   constructor(
