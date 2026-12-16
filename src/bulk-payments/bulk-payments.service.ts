@@ -7,6 +7,7 @@ import { BulkPaymentItemEntity } from './entities/bulk-payment-item.entity';
 import { CreateBulkPaymentDto } from './dto/create-bulk-payment.dto';
 import { TransactionEntity } from '../modules/transactions/entities/transaction.entity';
 import { AccountFreezeService } from '../modules/account-freeze/services/account-freeze.service';
+import { clampPaging } from '../common/dtos/pagination-query.dto';
 
 @Injectable()
 export class BulkPaymentsService {
@@ -79,7 +80,8 @@ export class BulkPaymentsService {
     setImmediate(fn);
   }
 
-  async findAllByUser(userId: string, page = 1, limit = 20) {
+  async findAllByUser(userId: string, rawPage?: number, rawLimit?: number) {
+    const { page, limit } = clampPaging(rawPage, rawLimit);
     const offset = (page - 1) * limit;
 
     const [items, total] = await this.bulkPaymentRepo.findAndCount({

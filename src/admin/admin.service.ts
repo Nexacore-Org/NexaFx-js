@@ -53,6 +53,12 @@ export interface AdminStats {
   amlAlerts: number;
 }
 
+function toPartySummary(user?: User): Pick<User, 'id' | 'email' | 'firstName' | 'lastName'> | undefined {
+  if (!user) return undefined;
+  const { id, email, firstName, lastName } = user;
+  return { id, email, firstName, lastName };
+}
+
 @Injectable()
 export class AdminService implements OnModuleInit {
   constructor(
@@ -412,7 +418,13 @@ export class AdminService implements OnModuleInit {
       qb.andWhere('tx.createdAt <= :endDate', { endDate: new Date(endDate) });
     }
 
-    const [items, total] = await qb.getManyAndCount();
+    const [rows, total] = await qb.getManyAndCount();
+    // Parties are reduced to public profile fields; the full User row never leaves here.
+    const items = rows.map((tx) => ({
+      ...tx,
+      sender: toPartySummary(tx.sender),
+      receiver: toPartySummary(tx.receiver),
+    })) as Transaction[];
     return { items, total, page, limit };
   }
 

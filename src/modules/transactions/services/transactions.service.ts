@@ -1,5 +1,5 @@
 import { TransactionExecutionSnapshotEntity } from '../entities/transaction-execution-snapshot.entity';
-import { Injectable, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, Injectable, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Brackets, Repository } from 'typeorm';
 import { TransactionEntity } from '../entities/transaction.entity';
@@ -31,6 +31,10 @@ export class TransactionsService {
     const limit = dto.limit ?? 20;
     const offset = (page - 1) * limit;
 
+    if (dto.from && dto.to && new Date(dto.from) > new Date(dto.to)) {
+      throw new BadRequestException('"from" must not be after "to"');
+    }
+
     const qb = this.txRepo.createQueryBuilder('t');
 
     // Scope to the caller. wallet_transactions has no userId column; the
@@ -46,13 +50,13 @@ export class TransactionsService {
       const q = dto.q.trim();
 
       // websearch_to_tsquery supports google-like syntax
-      qb.andWhere(`t.search_vector @@ websearch_to_tsquery('simple', :q)`, {
+      qb.andWhere(`t."searchVector" @@ websearch_to_tsquery('simple', :q)`, {
         q,
       });
 
       // optionally include ranking
       qb.addSelect(
-        `ts_rank(t.search_vector, websearch_to_tsquery('simple', :q))`,
+        `ts_rank(t."searchVector", websearch_to_tsquery('simple', :q))`,
         'rank',
       );
       qb.orderBy('rank', 'DESC');
@@ -68,11 +72,11 @@ export class TransactionsService {
     }
 
     if (dto.from) {
-      qb.andWhere('t.created_at >= :from', { from: new Date(dto.from) });
+      qb.andWhere('t.createdAt >= :from', { from: new Date(dto.from) });
     }
 
     if (dto.to) {
-      qb.andWhere('t.created_at <= :to', { to: new Date(dto.to) });
+      qb.andWhere('t.createdAt <= :to', { to: new Date(dto.to) });
     }
 
     if (dto.categoryId) {
@@ -81,7 +85,7 @@ export class TransactionsService {
 
     // ✅ Sorting fallback (if no FTS ranking or if you want to force sort)
     if (!dto.q) {
-      const sortCol = dto.sortBy === 'amount' ? 't.amount' : 't.created_at';
+      const sortCol = dto.sortBy === 'amount' ? 't.amount' : 't.createdAt';
 
       qb.orderBy(
         sortCol,

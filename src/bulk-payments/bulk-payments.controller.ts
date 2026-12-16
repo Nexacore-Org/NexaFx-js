@@ -1,3 +1,4 @@
+import { PaginationDto } from '../common/dtos/pagination-query.dto';
 import {
   Controller,
   Get,
@@ -43,13 +44,9 @@ export class BulkPaymentsController {
   @Get()
   @ApiOperation({ summary: 'List bulk payments for the authenticated user' })
   @ApiOkResponse({ description: 'Paginated list of bulk payments' })
-  async findAll(
-    @Request() req: any,
-    @Query('page') page?: number,
-    @Query('limit') limit?: number,
-  ) {
+  async findAll(@Request() req: any, @Query() query: PaginationDto) {
     const userId = req.user?.id;
-    return this.bulkPaymentsService.findAllByUser(userId, page, limit);
+    return this.bulkPaymentsService.findAllByUser(userId, query.page, query.limit);
   }
 
   @Get(':id')

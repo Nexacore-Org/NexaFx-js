@@ -1,3 +1,4 @@
+import { ListScreeningsQueryDto } from './dto/list-screenings-query.dto';
 import {
   Controller,
   Get,
@@ -13,9 +14,7 @@ import {
 } from '@nestjs/common';
 import {
   AmlScreeningService,
-  ScreeningFilters,
 } from './aml-screening.service';
-import { AmlRiskLevel } from './aml-screening.entity';
 import { ScreenTransactionDto, ScreenUserDto } from './dto/screen.dto';
 import { ReviewScreeningDto } from './dto/review-screening.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -51,19 +50,9 @@ export class AmlController {
   @Roles(Role.ADMIN, Role.COMPLIANCE)
   @UseGuards(JwtAuthGuard)
   @Get('admin/aml')
-  findAll(
-    @Query('userId') userId?: string,
-    @Query('riskLevel') riskLevel?: AmlRiskLevel,
-    @Query('page') page?: string,
-    @Query('limit') limit?: string,
-  ) {
-    const filters: ScreeningFilters = {
-      userId,
-      riskLevel,
-      page: page ? parseInt(page, 10) : undefined,
-      limit: limit ? parseInt(limit, 10) : undefined,
-    };
-    return this.screeningService.findAll(filters);
+  findAll(@Query() query: ListScreeningsQueryDto) {
+    const { userId, riskLevel, page, limit } = query;
+    return this.screeningService.findAll({ userId, riskLevel, page, limit });
   }
 
   @Roles(Role.ADMIN, Role.COMPLIANCE)

@@ -7,6 +7,7 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
+import { Exclude } from 'class-transformer';
 
 export enum UserRole {
   ADMIN = 'admin',
@@ -37,6 +38,7 @@ export class User {
   @Column({ unique: true })
   email!: string;
 
+  @Exclude()
   @Column()
   passwordHash!: string;
 
@@ -60,6 +62,7 @@ export class User {
   kycStatus!: KycStatus;
 
   /** Bumped on role/status changes so tokens issued before the change stop working. */
+  @Exclude()
   @Column({ type: 'int', default: 0 })
   tokenVersion!: number;
 
@@ -74,9 +77,11 @@ export class User {
   closedAt!: Date | null;
 
   /** When personal data becomes eligible for anonymisation. */
+  @Exclude()
   @Column({ type: 'timestamp', nullable: true })
   piiPurgeAt!: Date | null;
 
+  @Exclude()
   @Column({ type: 'timestamp', nullable: true })
   piiPurgedAt!: Date | null;
 
@@ -92,10 +97,12 @@ export class User {
   require2fa!: boolean;
 
   /** Consecutive failed login attempts (resets on success). */
+  @Exclude()
   @Column({ type: 'int', default: 0 })
   failedLoginAttempts!: number;
 
   /** Timestamp after which the account is unlocked; null means not locked. */
+  @Exclude()
   @Column({ type: 'timestamptz', nullable: true, default: null })
   lockedUntil!: Date | null;
 

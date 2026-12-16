@@ -1,3 +1,4 @@
+import { PaginationDto } from '../common/dtos/pagination-query.dto';
 import {
   Body,
   Controller,
@@ -62,13 +63,8 @@ export class DisputesController {
   @Get('disputes')
   @ApiOperation({ summary: 'List disputes for the authenticated user' })
   @ApiOkResponse({ description: 'Paginated list of disputes' })
-  async findAll(
-    @CurrentUser('id') userId: string,
-    @Query('page') page?: number,
-    @Query('limit') limit?: number,
-  ) {
-    const userId = (req.user.sub ?? req.user.id) as string;
-    return this.disputesService.findAllByUser(userId, page, limit);
+  async findAll(@CurrentUser('id') userId: string, @Query() query: PaginationDto) {
+    return this.disputesService.findAllByUser(userId, query.page, query.limit);
   }
 
   @Get('disputes/:id')
