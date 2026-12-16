@@ -2,6 +2,7 @@ import { getCorrelationId } from '../../common/middleware/correlation-id.storage
 import { InjectQueue } from '@nestjs/bull';
 import {
   BadRequestException,
+  ServiceUnavailableException,
   Body,
   Controller,
   Get,
@@ -50,6 +51,10 @@ export class AdminExportsController {
       throw new BadRequestException(
         'Only the csv format is currently supported',
       );
+    }
+
+    if (!this.exportsQueue) {
+      throw new ServiceUnavailableException('Export queue is unavailable');
     }
 
     const job = this.exportsQueue

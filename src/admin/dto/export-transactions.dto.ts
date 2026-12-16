@@ -1,3 +1,4 @@
+import { Transform } from 'class-transformer';
 import { BadRequestException } from '@nestjs/common';
 import { IsDateString, IsEnum, IsIn, IsOptional, IsString } from 'class-validator';
 import { TransactionStatus } from '../../transactions/transaction.entity';
@@ -33,6 +34,8 @@ export class ExportTransactionsDto {
 
   @IsOptional()
   @IsString()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
+  @Matches(/^[A-Z]{3,10}$/)
   currency?: string;
 }
 
