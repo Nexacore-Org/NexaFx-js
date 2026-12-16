@@ -19,7 +19,8 @@ export interface RecordFeeDto {
   reason?: string | null;
 }
 
-const FEE_RATE = 0.001; // 0.1% flat fee
+const DEFAULT_FEE_RATE = 0.001; // 0.1% flat fee
+const WITHDRAWAL_FEE_RATE = 0.005; // 0.5% flat fee
 
 @Injectable()
 export class FeesService {
@@ -31,18 +32,29 @@ export class FeesService {
     private readonly feeAuditService: FeeAuditService,
   ) {}
 
-  calculateFee(amount: number): FeeResult {
-    const feeAmount = Number((amount * FEE_RATE).toFixed(8));
+  private getFeeRate(transactionType: string): number {
+    return transactionType === 'withdrawal' ? WITHDRAWAL_FEE_RATE : DEFAULT_FEE_RATE;
+  }
 
-    this.feeAuditService.recordFeeCalculation({
-      feeAmount,
-      currency: 'USD',
-      feeType: 'percentage',
-      calculatedAmount: amount,
-      appliedTier: 'flat',
-    }).catch((err) => this.logger.warn(`Failed to record fee audit: ${err.message}`));
+  calculateFee(amount: number, transactionType = 'default', currency = 'USD'): FeeResult {
+    // Pure calculation: no audit side effects (previews/simulations call this too).
+    const feeAmount = Number((amount * this.getFeeRate(transactionType)).toFixed(8));
 
     return { feeAmount, reason: null };
+  }
+
+  previewFee(transactionType: string, amount: number, currency = 'USD') {
+    const feeRate = this.getFeeRate(transactionType);
+    const feeAmount = Number((amount * feeRate).toFixed(8));
+    const netAmount = Number((amount - feeAmount).toFixed(8));
+    return {
+      transactionType,
+      amount,
+      feeAmount,
+      netAmount,
+      currency,
+      feePercentage: feeRate * 100,
+    };
   }
 
   async recordFee(dto: RecordFeeDto): Promise<FeeRecord> {
@@ -55,6 +67,25 @@ export class FeesService {
       currency: dto.currency,
       reason: dto.feeAmount === 0 ? (dto.reason ?? 'no_fee_config') : (dto.reason ?? null),
     });
-    return this.feeRepo.save(record);
+    const saved = await this.feeRepo.save(record);
+
+    // Audit only fees that are actually charged, with the real currency, user and transaction.
+    this.feeAuditService
+      .recordFeeCalculation({
+        transactionId: dto.transactionId,
+        userId: dto.userId,
+        feeAmount: dto.feeAmount,
+        feeCurrency: dto.currency,
+        feeType: 'percentage',
+        calculatedAmount: dto.amount,
+        appliedTier: 'flat',
+      })
+      .catch((err) =>
+        this.logger.error(
+          `Failed to record fee audit for transaction ${dto.transactionId}: ${err.message}`,
+        ),
+      );
+
+    return saved;
   }
 }

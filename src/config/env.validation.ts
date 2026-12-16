@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { checkSecretHygiene } from './secret-hygiene';
+import { parseAllowedOrigins } from './cors';
 
 /**
  * Environment validation schema using Zod
@@ -25,6 +27,35 @@ export const envSchema = z.object({
     .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace'])
     .default('info'),
   SWAGGER_ENABLED: z
+    .string()
+    .transform((val) => val === 'true')
+    .default(() => false),
+  // TLS verification for Postgres (issue #1541). Verification is ON unless
+  // DB_SSL_REJECT_UNAUTHORIZED=false, which is refused in production.
+  DB_SSL_REJECT_UNAUTHORIZED: z.enum(['true', 'false']).optional(),
+  // PEM contents or a path to a PEM file for a private/managed-DB CA.
+  DB_SSL_CA: z.string().optional(),
+
+  // ============================================
+  // Feature flags ("true" enables; default off). Catalog: src/modules/feature-flags/feature-flags.catalog.ts
+  // ============================================
+  FEATURE_FX_TRADING: z
+    .string()
+    .transform((val) => val === 'true')
+    .default(() => false),
+  FEATURE_REFERRALS: z
+    .string()
+    .transform((val) => val === 'true')
+    .default(() => false),
+  FEATURE_BLOCKCHAIN: z
+    .string()
+    .transform((val) => val === 'true')
+    .default(() => false),
+  FEATURE_TWO_FA: z
+    .string()
+    .transform((val) => val === 'true')
+    .default(() => false),
+  FEATURE_PUSH_NOTIFICATIONS: z
     .string()
     .transform((val) => val === 'true')
     .default(() => false),
@@ -55,6 +86,16 @@ export const envSchema = z.object({
     .string()
     .transform((val) => val === 'true')
     .default(() => false),
+
+  // ============================================
+  // Payment Provider Configuration
+  // ============================================
+  PROVIDER_WEBHOOK_SECRET: z
+    .string()
+    .min(
+      32,
+      'PROVIDER_WEBHOOK_SECRET must be at least 32 characters for security',
+    ),
 
   // ============================================
   // JWT Configuration
@@ -228,6 +269,15 @@ export const envSchema = z.object({
     .transform(Number)
     .pipe(z.number().int().positive())
     .default(() => 24),
+  /**
+   * Retention window for webhook delivery history (#1446). Rows older than this
+   * are pruned nightly. Set to 0 to disable pruning.
+   */
+  WEBHOOK_DELIVERY_RETENTION_DAYS: z
+    .string()
+    .transform(Number)
+    .pipe(z.number().int().nonnegative())
+    .default(() => 30),
   TERMS_CURRENT_VERSION: z.string().min(1).default('1.0'),
   BLOCKED_COUNTRIES: z.string().optional().default(''),
   // ============================================
@@ -244,7 +294,10 @@ export const envSchema = z.object({
   // ============================================
   // Push Notification Configuration
   // ============================================
+  // Retired legacy key, kept only so existing .env files still validate.
   FCM_SERVER_KEY: z.string().optional(),
+  FCM_PROJECT_ID: z.string().optional(),
+  FCM_SERVICE_ACCOUNT_JSON: z.string().optional(),
   APNS_KEY_ID: z.string().optional(),
   APNS_TEAM_ID: z.string().optional(),
   APNS_BUNDLE_ID: z.string().optional(),
@@ -271,8 +324,14 @@ export const envSchema = z.object({
   // ============================================
   // Admin Alert Configuration
   // ============================================
-  ADMIN_ALERT_EMAIL: z.string().email('ADMIN_ALERT_EMAIL must be a valid email').optional(),
-  ADMIN_ALERT_SLACK_WEBHOOK_URL: z.string().url('ADMIN_ALERT_SLACK_WEBHOOK_URL must be a valid URL').optional(),
+  ADMIN_ALERT_EMAIL: z
+    .string()
+    .email('ADMIN_ALERT_EMAIL must be a valid email')
+    .optional(),
+  ADMIN_ALERT_SLACK_WEBHOOK_URL: z
+    .string()
+    .url('ADMIN_ALERT_SLACK_WEBHOOK_URL must be a valid URL')
+    .optional(),
   ADMIN_ALERT_RATE_LIMIT_MINUTES: z
     .string()
     .transform(Number)
@@ -327,6 +386,15 @@ export const envSchema = z.object({
     .transform(Number)
     .pipe(z.number().int().nonnegative())
     .default(() => 30),
+  AML_WATCHLIST_PATH: z
+    .string()
+    .optional()
+    .default(() => ''),
+  AML_SCREENING_SIMILARITY_THRESHOLD: z
+    .string()
+    .transform(Number)
+    .pipe(z.number().min(0.5).max(1))
+    .default(() => 0.92),
 
   // ============================================
   // FX / Exchange Rates
@@ -392,12 +460,160 @@ export const envSchema = z.object({
   // ============================================
   // Stellar Hot Wallet (required — fail-fast on startup)
   // ============================================
-  STELLAR_HOT_WALLET_SECRET: z.string().min(1, 'STELLAR_HOT_WALLET_SECRET is required'),
-  WALLET_BALANCE_CACHE_TTL_SECONDS: z
+  STELLAR_HOT_WALLET_SECRET: z
+    .string()
+    .min(1, 'STELLAR_HOT_WALLET_SECRET is required'),
+
+  // ============================================
+  // CORS / Public URLs
+  // ============================================
+  // Key for the keyed hash used to detect duplicate KYC document numbers (issue #1535). When unset a
+  // key is derived from the primary wallet key, which then cannot be rotated without re-hashing.
+  KYC_DOCUMENT_HASH_KEY: z
+    .string()
+    .optional()
+    .refine(
+      (v) => !v || v.length >= 32,
+      'KYC_DOCUMENT_HASH_KEY must be at least 32 characters when set',
+    ),
+  // Comma separated list of exact origins. Required when NODE_ENV=production
+  // (issue #1540, enforced in validateEnv); `*` is rejected.
+  ALLOWED_ORIGINS: z.string().optional().default(''),
+  // Four-eyes control: when true, admin status overrides are queued for a second admin's approval.
+  ADMIN_DUAL_CONTROL: z
+    .string()
+    .transform((val) => val === 'true')
+    .default(() => false),
+  APP_URL: z.string().optional(),
+
+  // ============================================
+  // AWS / S3 document storage
+  // ============================================
+  AWS_ACCESS_KEY_ID: z.string().optional(),
+  AWS_REGION: z.string().optional(),
+  AWS_SECRET_ACCESS_KEY: z.string().optional(),
+  S3_BUCKET: z.string().optional(),
+
+  // ============================================
+  // Biometric authentication (optional shared secret)
+  // ============================================
+  BIOMETRIC_SECRET: z.string().optional(),
+
+  // ============================================
+  // Transaction USD limits (defaults match transaction-limit.service.ts /
+  // large-withdrawal.guard.ts; non-numeric input must fail validation)
+  // ============================================
+  DAILY_LIMIT_USD: z
+    .string()
+    .transform(Number)
+    .pipe(z.number().positive())
+    .default(() => 50000),
+  MONTHLY_LIMIT_USD: z
+    .string()
+    .transform(Number)
+    .pipe(z.number().positive())
+    .default(() => 500000),
+  SINGLE_TX_LIMIT_USD: z
+    .string()
+    .transform(Number)
+    .pipe(z.number().positive())
+    .default(() => 25000),
+  WITHDRAWAL_LARGE_AMOUNT_THRESHOLD_USD: z
+    .string()
+    .transform(Number)
+    .pipe(z.number().positive())
+    .default(() => 10000),
+
+  // ============================================
+  // Background jobs ("true" disables Bull; read from process.env in app.module)
+  // ============================================
+  DISABLE_BULL: z
+    .string()
+    .transform((val) => val === 'true')
+    .default(() => false),
+
+  // ============================================
+  // Exchange-rate cache TTLs (seconds)
+  // ============================================
+  EXCHANGE_RATE_CACHE_TTL: z
     .string()
     .transform(Number)
     .pipe(z.number().int().positive())
-    .default(() => 30),
+    .default(() => 60),
+
+  // ============================================
+  // Admin CSV export storage directory
+  // ============================================
+  EXPORTS_DIR: z.string().optional(),
+
+  // ============================================
+  // KYC per-tier document requirements (JSON map)
+  // ============================================
+  KYC_TIER_DOCUMENTS: z.string().optional(),
+
+  // ============================================
+  // Notification batching ("true" enables; kept a string because
+  // NotificationBatchingService compares the value to 'true')
+  // ============================================
+  NOTIFICATION_BATCHING_ENABLED: z.enum(['true', 'false']).default('true'),
+  NOTIFICATION_BATCH_WINDOW_MS: z
+    .string()
+    .transform(Number)
+    .pipe(z.number().int().positive())
+    .default(() => 2000),
+
+  // ============================================
+  // OpenTelemetry tracing
+  // ============================================
+  OTEL_EXPORTER_OTLP_ENDPOINT: z.string().optional(),
+  OTEL_SERVICE_NAME: z.string().optional(),
+
+  // ============================================
+  // WebSocket rate-stream replay protection (ms)
+  // ============================================
+  RATE_REPLAY_WINDOW_MS: z
+    .string()
+    .transform(Number)
+    .pipe(z.number().int().positive())
+    .default(() => 300000),
+
+  // ============================================
+  // Redis connection URL (used by the Redis adapter)
+  // ============================================
+  REDIS_URL: z.string().optional(),
+
+  // ============================================
+  // Request timeout middleware (ms)
+  // ============================================
+  REQUEST_TIMEOUT_MS: z
+    .string()
+    .transform(Number)
+    .pipe(z.number().int().positive())
+    .default(() => 30000),
+
+  // ============================================
+  // Stellar network / Horizon
+  // ============================================
+  STELLAR_HORIZON_URL: z.string().optional(),
+  STELLAR_NETWORK: z.string().optional(),
+
+  // ============================================
+  // Wallet encryption key version (positive integer)
+  // ============================================
+  WALLET_ENCRYPTION_KEY_VERSION: z
+    .string()
+    .transform(Number)
+    .pipe(z.number().int().positive())
+    .default(() => 1),
+
+  // ============================================
+  // Webhook delivery caps
+  // ============================================
+  WEBHOOK_MAX_ENDPOINTS_PER_USER: z
+    .string()
+    .transform(Number)
+    .pipe(z.number().int().positive())
+    .default(() => 10),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;
@@ -407,9 +623,69 @@ export type EnvConfig = z.infer<typeof envSchema>;
  * Throws detailed error if validation fails
  * This ensures fail-fast behavior on startup
  */
+/**
+ * Rejects secrets that satisfy the Zod length/shape rules but are unsafe
+ * (issue #1543): duplicated across variables (any environment), and
+ * placeholders from .env.example or low-entropy values (production only;
+ * a warning elsewhere so local setup from .env.example still works).
+ */
+function assertSecretHygiene(parsed: EnvConfig): void {
+  const { errors, productionErrors } = checkSecretHygiene(parsed);
+  const fatal =
+    parsed.NODE_ENV === 'production'
+      ? [...errors, ...productionErrors]
+      : errors;
+
+  if (fatal.length > 0) {
+    throw new Error(`Environment validation failed:\n${fatal.join('\n')}`);
+  }
+  if (parsed.NODE_ENV !== 'production') {
+    for (const message of productionErrors) {
+      console.warn(`[env] ${message} (rejected when NODE_ENV=production)`);
+    }
+  }
+}
+
+/**
+ * Cross-field production checks that do not fit a single-key Zod rule.
+ * - ALLOWED_ORIGINS must be set and valid in production (issue #1540).
+ * - DB_SSL_REJECT_UNAUTHORIZED=false is refused in production (issue #1541).
+ */
+function assertProductionOrigins(
+  nodeEnv: string,
+  allowedOrigins: string,
+): void {
+  const origins = parseAllowedOrigins(allowedOrigins); // also rejects "*" / invalid entries
+  if (nodeEnv === 'production' && origins.length === 0) {
+    throw new Error(
+      'Environment validation failed:\nALLOWED_ORIGINS: required when NODE_ENV=production (comma separated list of exact origins)',
+    );
+  }
+}
+
+function assertProductionDbSsl(
+  nodeEnv: string,
+  dbSsl: boolean,
+  rejectUnauthorized: string | undefined,
+): void {
+  if (nodeEnv === 'production' && dbSsl && rejectUnauthorized === 'false') {
+    throw new Error(
+      'Environment validation failed:\nDB_SSL_REJECT_UNAUTHORIZED: must not be "false" when NODE_ENV=production',
+    );
+  }
+}
+
 export function validateEnv(config: Record<string, unknown>): EnvConfig {
   try {
-    return envSchema.parse(config);
+    const parsed = envSchema.parse(config);
+    assertSecretHygiene(parsed);
+    assertProductionOrigins(parsed.NODE_ENV, parsed.ALLOWED_ORIGINS);
+    assertProductionDbSsl(
+      parsed.NODE_ENV,
+      parsed.DB_SSL,
+      parsed.DB_SSL_REJECT_UNAUTHORIZED,
+    );
+    return parsed;
   } catch (error) {
     if (error instanceof z.ZodError) {
       const errorMessages = error.issues.map(

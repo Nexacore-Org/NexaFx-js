@@ -8,19 +8,24 @@ import {
   HttpCode,
   HttpStatus,
   Header,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { CacheInterceptor, CacheTTL } from '@nestjs/cache-manager';
 import { UseInterceptors } from '@nestjs/common';
 import { FxService, ExecuteTradeDto } from './fx.service';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { IdempotentRoute } from '../idempotency/idempotency.decorator';
+import { RequireFeature } from '../modules/feature-flags/require-feature.decorator';
+import { FeatureFlag } from '../modules/feature-flags/feature-flags.catalog';
 
 const exchangeRateCacheTtlSeconds = parseInt(
-  process.env.EXCHANGE_RATES_CACHE_TTL_SECONDS ||
+  process.env.EXCHANGE_RATE_CACHE_TTL ||
     process.env.CACHE_EXCHANGE_RATE_TTL_SECONDS ||
     '60',
   10,
 );
 
-@Controller('api/v1/fx')
+@Controller('fx')
 export class FxController {
   constructor(private readonly fxService: FxService) {}
 
@@ -34,12 +39,24 @@ export class FxController {
 
   @Post('trades')
   @HttpCode(HttpStatus.CREATED)
-  executeTrade(@Body() dto: ExecuteTradeDto) {
-    return this.fxService.executeTrade(dto);
+  @RequireFeature(FeatureFlag.FX_TRADING)
+  @IdempotentRoute()
+  executeTrade(
+    @Body() dto: ExecuteTradeDto,
+    @CurrentUser('sub') userId: string,
+  ) {
+    return this.fxService.executeTrade({ ...dto, userId });
   }
 
   @Post('trades/:id/reverse')
-  reverseTrade(@Param('id') id: string) {
-    return this.fxService.reverseTrade(id);
+  @RequireFeature(FeatureFlag.FX_TRADING)
+  @IdempotentRoute()
+  reverseTrade(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
+    return this.fxService.reverseTrade(id, userId);
+  }
+
+  @Get('volume')
+  getVolume(@Query('base') base?: string, @Query('target') target?: string) {
+    return this.fxService.getVolume(base, target);
   }
 }

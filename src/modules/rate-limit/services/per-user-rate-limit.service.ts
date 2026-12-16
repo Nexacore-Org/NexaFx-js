@@ -10,7 +10,7 @@ export interface PerUserRateLimitResult {
   limit: number;
 }
 
-const DEFAULT_LIMITS: Record<string, number> = {
+const DEFAULT_LIMITS: Record<'read' | 'write', number> = {
   read: 100,
   write: 20,
 };
