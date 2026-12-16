@@ -20,7 +20,7 @@ function build(target: Record<string, unknown> | null, otherAdmins = 1) {
   const audit = { log: jest.fn() };
   const events = { emit: jest.fn() };
   const service = new AdminService(
-    repo as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, audit as any, events as any,
+    repo as any, {} as any, {} as any, {} as any, {} as any, {} as any, audit as any, undefined, events as any,
   );
   return { service, repo, audit, events, user };
 }

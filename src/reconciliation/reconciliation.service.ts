@@ -33,15 +33,19 @@ export class ReconciliationService {
         take: RECONCILE_PAGE_SIZE,
       });
       for (const wallet of page) {
-        await this.reconcileAccount(wallet.accountId, wallet.currency);
+        await this.reconcileAccount(wallet.accountId, wallet.currency, wallet);
       }
       if (page.length < RECONCILE_PAGE_SIZE) break;
       lastId = page[page.length - 1].id;
     }
   }
 
-  async reconcileAccount(accountId: string, currency: string): Promise<void> {
-    const wallet = await this.walletRepo.findOneBy({ accountId, currency });
+  async reconcileAccount(
+    accountId: string,
+    currency: string,
+    loaded?: WalletBalanceEntity,
+  ): Promise<void> {
+    const wallet = loaded ?? (await this.walletRepo.findOneBy({ accountId, currency }));
     if (!wallet) return;
 
     const txs = await this.txRepo.find({
@@ -59,7 +63,11 @@ export class ReconciliationService {
          WHERE ("receiverId" = $1 OR "senderId" = $1) AND currency = $2 AND status = $3`,
         [accountId, currency, TransactionStatus.COMPLETED],
       )
-      .catch(() => []);
+      // Only a missing archive table is expected; anything else would skew the ledger sum.
+      .catch((error: { code?: string }) => {
+        if (error?.code === '42P01') return [];
+        throw error;
+      });
 
     let ledgerBalance = new Big('0');
     for (const tx of [...txs, ...archivedTxs]) {

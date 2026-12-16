@@ -45,6 +45,10 @@ export const EMAIL_JOB_NAMES = {
   PASSWORD_RESET: 'password-reset',
 } as const;
 
+export const NOTIFICATION_JOB_NAMES = {
+  DISPATCH: 'dispatch',
+} as const;
+
 export const TRANSACTION_JOB_NAMES = {
   PROCESS: 'process-transaction',
 } as const;

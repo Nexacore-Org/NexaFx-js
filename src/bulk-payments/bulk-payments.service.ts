@@ -11,8 +11,9 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { BulkPaymentEntity } from './entities/bulk-payment.entity';
 import { BulkPaymentItemEntity } from './entities/bulk-payment-item.entity';
 import { CreateBulkPaymentDto } from './dto/create-bulk-payment.dto';
-import { TransactionEntity } from '../modules/transactions/entities/transaction.entity';
+import { TransactionEntity } from './entities/wallet-transaction.entity';
 import { AccountFreezeService } from '../modules/account-freeze/services/account-freeze.service';
+import { clampPaging } from '../common/dtos/pagination-query.dto';
 
 /** A batch untouched for this long is treated as interrupted and re-enqueued. */
 const STALE_AFTER_MS = 10 * 60 * 1000;
@@ -126,7 +127,8 @@ export class BulkPaymentsService {
     return stale.length;
   }
 
-  async findAllByUser(userId: string, page = 1, limit = 20) {
+  async findAllByUser(userId: string, rawPage?: number, rawLimit?: number) {
+    const { page, limit } = clampPaging(rawPage, rawLimit);
     const offset = (page - 1) * limit;
 
     const [items, total] = await this.bulkPaymentRepo.findAndCount({

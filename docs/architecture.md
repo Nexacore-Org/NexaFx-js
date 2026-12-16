@@ -22,6 +22,10 @@ Three modules that were empty placeholders are now real and registered in `AppMo
 
 ## Deferred modules
 
+The legacy `src/modules/transactions` and `src/modules/fee` trees were removed because they
+imported files that no longer exist. `src/transactions` and `src/fees` are the live
+implementations. Bulk payments keeps its own mapping of `wallet_transactions`.
+
 These module files do not exist in the repository and are not imported by `AppModule`:
 `DataArchiveModule`, `ExperimentsModule`, `GoalsModule`, `RetryModule`,
 `StrategyOptimizerModule` and `VersioningModule`.

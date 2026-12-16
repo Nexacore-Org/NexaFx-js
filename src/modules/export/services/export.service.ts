@@ -1,78 +1,70 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { Transaction as TransactionEntity } from '../../../transactions/transaction.entity';
-import { WalletBalanceEntity as WalletEntity } from '../../../wallet/wallet-balance.entity';
+import { Injectable } from '@nestjs/common';
 import { TransactionsService } from '../../../transactions/transactions.service';
-import { WalletsService as WalletService } from '../../../wallet/wallets.service';
+import { WalletsService } from '../../../wallet/wallets.service';
+import { CsvValue, toCsvRow } from '../../../common/csv/csv.util';
 import { ExportTransactionsDto, ExportBalancesDto } from '../dto/export.dto';
+
+const PAGE_SIZE = 100;
+const TRANSACTION_COLUMNS = ['id', 'amount', 'currency', 'status', 'reference', 'createdAt'] as const;
+const BALANCE_COLUMNS = ['id', 'currency', 'balance', 'label', 'createdAt'] as const;
+
+type Row = Record<string, CsvValue>;
 
 @Injectable()
 export class ExportService {
   constructor(
     private readonly transactionsService: TransactionsService,
-    private readonly walletService: WalletService,
+    private readonly walletsService: WalletsService,
   ) {}
 
-  async exportTransactions(userId: string, dto: ExportTransactionsDto): Promise<any> {
-    const result = await this.transactionsService.search(
-      {
-        page: 1,
-        limit: 10000,
-        from: dto.from,
-        to: dto.to,
-      },
-      userId,
-    );
+  /**
+   * The caller's transactions as CSV or JSON text, produced one page at a time.
+   * Only allow-listed columns are emitted: history rows carry sender and
+   * receiver entities that must never leave the server.
+   */
+  async *exportTransactions(userId: string, dto: ExportTransactionsDto): AsyncGenerator<string> {
+    // findHistory treats a missing userId as "everyone".
+    if (!userId) throw new Error('exportTransactions requires a user id');
 
-    const data = result.data || [];
+    const csv = dto.format === 'csv';
+    yield csv ? toCsvRow(TRANSACTION_COLUMNS) + '\r\n' : '{"success":true,"data":[';
 
-    if (dto.format === 'csv') {
-      return this.convertToCsv(data, [
-        'id', 'amount', 'currency', 'status', 'description', 'createdAt',
-      ]);
+    let page = 1;
+    let written = 0;
+    for (;;) {
+      const { items, total, limit } = await this.transactionsService.findHistory({
+        userId,
+        startDate: dto.from,
+        endDate: dto.to,
+        page,
+        limit: PAGE_SIZE,
+      });
+      for (const item of items) {
+        const row = pick(item as unknown as Row, TRANSACTION_COLUMNS);
+        if (csv) yield toCsvRow(TRANSACTION_COLUMNS.map((c) => row[c])) + '\r\n';
+        else yield (written ? ',' : '') + JSON.stringify(row);
+        written += 1;
+      }
+      if (items.length === 0 || page * limit >= total) break;
+      page += 1;
     }
 
-    return { success: true, data };
+    if (!csv) yield ']}';
   }
 
-  async exportBalances(userId: string, dto: ExportBalancesDto): Promise<any> {
-    const wallets = await this.walletService.getWalletsByUser(userId);
-
-    const data = wallets.map((w) => ({
-      id: w.id,
-      name: w.name,
-      type: w.type,
-      status: w.status,
-      availableBalance: w.availableBalance,
-      escrowBalance: w.escrowBalance,
-      publicKey: w.publicKey,
-      createdAt: w.createdAt,
-    }));
+  async exportBalances(userId: string, dto: ExportBalancesDto) {
+    const balances = await this.walletsService.getBalancesForAccount(userId);
+    const data = balances.map((b) => pick(b as unknown as Row, BALANCE_COLUMNS));
 
     if (dto.format === 'csv') {
-      return this.convertToCsv(data, [
-        'id', 'name', 'type', 'status', 'availableBalance', 'escrowBalance', 'publicKey', 'createdAt',
-      ]);
+      return [BALANCE_COLUMNS, ...data.map((row) => BALANCE_COLUMNS.map((c) => row[c]))]
+        .map((values) => toCsvRow(values) + '\r\n')
+        .join('');
     }
-
     return { success: true, data };
   }
+}
 
-  private convertToCsv(data: any[], columns: string[]): string {
-    const header = columns.join(',');
-    const rows = data.map((row) =>
-      columns
-        .map((col) => {
-          const val = row[col];
-          if (val === null || val === undefined) return '';
-          const str = String(val);
-          return str.includes(',') || str.includes('"') || str.includes('\n')
-            ? `"${str.replace(/"/g, '""')}"`
-            : str;
-        })
-        .join(','),
-    );
-    return [header, ...rows].join('\n');
-  }
+function pick(source: Row, columns: readonly string[]): Row {
+  return Object.fromEntries(columns.map((c) => [c, source[c]]));
 }

@@ -29,9 +29,15 @@ describe('femaleotaku Features (Issues #988, #987, #986, #985)', () => {
   });
 
   it('AdminService generates CBN monthly compliance report', async () => {
-    const mockTxRepo = { count: jest.fn().mockResolvedValue(150) };
+    const chain: Record<string, jest.Mock> = {};
+    for (const m of ['select', 'addSelect', 'where', 'andWhere', 'groupBy']) {
+      chain[m] = jest.fn(() => chain);
+    }
+    chain.getRawMany = jest.fn().mockResolvedValue([{ currency: 'USD', count: '150', volume: '10' }]);
+    chain.getRawOne = jest.fn().mockResolvedValue({ count: '1' });
+    const repo = { createQueryBuilder: jest.fn(() => chain) };
     const mockAlertRepo = { count: jest.fn().mockResolvedValue(2) };
-    const adminService = makeAdminService({ transactions: mockTxRepo, alerts: mockAlertRepo });
+    const adminService = makeAdminService({ transactions: repo, kyc: repo, alerts: mockAlertRepo });
 
     const report = await adminService.generateCbnComplianceReport('monthly');
     expect(report.reportType).toBe('CBN_MONTHLY_COMPLIANCE_FILING');

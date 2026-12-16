@@ -139,9 +139,10 @@ export class EncryptionService {
     const primaryHex =
       this.config.get<string>('wallet.encryptionKey') ??
       process.env.WALLET_ENCRYPTION_KEY;
-    const primaryVersion = parseInt(
-      process.env.WALLET_ENCRYPTION_KEY_VERSION ?? '1',
-      10,
+    const primaryVersion = Number(
+      this.config.get<string>('wallet.encryptionKeyVersion') ??
+        process.env.WALLET_ENCRYPTION_KEY_VERSION ??
+        '1',
     );
     const result: Array<{ version: number; hex: string | undefined }> = [
       { version: primaryVersion, hex: primaryHex },

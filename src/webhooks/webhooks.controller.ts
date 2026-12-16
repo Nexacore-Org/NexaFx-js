@@ -8,6 +8,7 @@ import {
   Query,
   Req,
   UseGuards,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -70,7 +71,7 @@ export class WebhooksController {
   @ApiOperation({ summary: 'Get a webhook endpoint (never returns the secret)' })
   @ApiOkResponse({ type: WebhookEndpointResponseDto })
   getEndpoint(
-    @Param('id') endpointId: string,
+    @Param('id', ParseUUIDPipe) endpointId: string,
     @Req() request: AuthenticatedRequest,
   ) {
     return this.webhooksService.getEndpoint(request.user?.sub ?? '', endpointId);
@@ -81,7 +82,7 @@ export class WebhooksController {
   @ApiOperation({ summary: 'Update a webhook endpoint URL or events' })
   @ApiOkResponse({ type: WebhookEndpointResponseDto })
   updateEndpoint(
-    @Param('id') endpointId: string,
+    @Param('id', ParseUUIDPipe) endpointId: string,
     @Body() body: UpdateWebhookEndpointRequestDto,
     @Req() request: AuthenticatedRequest,
   ) {
@@ -95,7 +96,7 @@ export class WebhooksController {
   @UseGuards(JwtAuthGuard)
   @Get('endpoints/:id/deliveries')
   listDeliveries(
-    @Param('id') endpointId: string,
+    @Param('id', ParseUUIDPipe) endpointId: string,
     @Req() request: AuthenticatedRequest,
     @Query() query: ListDeliveriesQueryDto,
   ) {
@@ -109,7 +110,7 @@ export class WebhooksController {
   @UseGuards(JwtAuthGuard)
   @Get('deliveries/:id')
   getDelivery(
-    @Param('id') deliveryId: string,
+    @Param('id', ParseUUIDPipe) deliveryId: string,
     @Req() request: AuthenticatedRequest,
   ) {
     return this.webhooksService.findDeliveryForOwner(
@@ -121,7 +122,7 @@ export class WebhooksController {
   @UseGuards(JwtAuthGuard)
   @Post('deliveries/:id/retry')
   async retryDelivery(
-    @Param('id') deliveryId: string,
+    @Param('id', ParseUUIDPipe) deliveryId: string,
     @Req() request: AuthenticatedRequest,
   ) {
     return this.webhookRetryJob.manualRetry(

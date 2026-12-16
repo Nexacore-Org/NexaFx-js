@@ -156,6 +156,7 @@ export default () => {
     // Wallet encryption configuration
     wallet: {
       encryptionKey: walletKey,
+      encryptionKeyVersion: process.env.WALLET_ENCRYPTION_KEY_VERSION,
     },
 
     // External API configuration

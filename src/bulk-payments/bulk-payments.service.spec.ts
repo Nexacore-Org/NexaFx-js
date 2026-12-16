@@ -5,7 +5,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { BulkPaymentsService } from './bulk-payments.service';
 import { BulkPaymentEntity } from './entities/bulk-payment.entity';
 import { BulkPaymentItemEntity } from './entities/bulk-payment-item.entity';
-import { TransactionEntity } from '../modules/transactions/entities/transaction.entity';
+import { TransactionEntity } from './entities/wallet-transaction.entity';
 import { AccountFreezeService } from '../modules/account-freeze/services/account-freeze.service';
 
 /**

@@ -3,7 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { BulkPaymentEntity } from './entities/bulk-payment.entity';
 import { BulkPaymentItemEntity } from './entities/bulk-payment-item.entity';
-import { TransactionEntity } from '../modules/transactions/entities/transaction.entity';
+import { TransactionEntity } from './entities/wallet-transaction.entity';
 import { BulkPaymentsService } from './bulk-payments.service';
 import { BulkPaymentsController } from './bulk-payments.controller';
 import { BulkPaymentsProcessor } from './bulk-payments.processor';

@@ -22,7 +22,7 @@ describe('DisputesController', () => {
     const dto = { userId: 'someone-else' } as never;
 
     await controller.fileDispute('me', dto);
-    await controller.findAll('me', 1, 20);
+    await controller.findAll('me', { page: 1, limit: 20 });
     await controller.findOne('d1', 'me');
     await controller.escalate('d1', 'me', dto);
     await controller.addMessage('d1', 'me', dto);

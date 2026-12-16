@@ -20,8 +20,8 @@ function build(opts: { rows?: unknown[]; rate?: number | Error } = {}) {
     }),
   };
   const service = new AdminService(
-    {} as any, txRepo as any, kycRepo as any, {} as any, {} as any, alertsRepo as any, {} as any,
-    { log: jest.fn() } as any, undefined as any, rates as any,
+    {} as any, txRepo as any, kycRepo as any, {} as any, {} as any, alertsRepo as any,
+    { log: jest.fn() } as any, undefined, undefined, undefined, rates as any,
   );
   return { service, txRepo, kycRepo, alertsRepo, rates };
 }
@@ -81,7 +81,7 @@ describe('AdminService.findAllTransactions date validation (#1357)', () => {
     for (const m of ['leftJoinAndSelect', 'orderBy', 'skip', 'take', 'andWhere']) chain[m] = jest.fn(() => chain);
     chain.getManyAndCount = jest.fn().mockResolvedValue([[], 0]);
     return new AdminService(
-      {} as any, { createQueryBuilder: () => chain } as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any,
+      {} as any, { createQueryBuilder: () => chain } as any, {} as any, {} as any, {} as any, {} as any, {} as any,
     );
   };
 

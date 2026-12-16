@@ -19,15 +19,12 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { RateLimitModule } from './modules/rate-limit/rate-limit.module';
 import { AdminModule } from './admin/admin.module';
-import { AuthModule } from './modules/auth/auth.module';
 // NOTE: './modules/users/users.module' does not exist; the only UsersModule is at
 // './users/users.module', imported below as UpstreamUsersModule.
 // NOTE: every relative import below must resolve to a file on disk - `npm run
 // check:app-module-imports` enforces this in CI. Modules that were imported here but never
 // committed are listed under "Deferred modules" in docs/architecture.md.
 import { SessionsModule } from './modules/sessions/sessions.module';
-import { TransactionsModule } from './modules/transactions/transactions.module';
-import { FeesModule } from './modules/fee/fee.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
 import { IdempotencyModule } from './idempotency/idempotency.module';
 import { LedgerModule } from './ledger/ledger.module';
@@ -260,13 +257,11 @@ async function createCacheOptions(configService: ConfigService<Configuration>) {
     CurrenciesModule,
     TermsModule,
     StatementsModule,
-    AuthModule,
     CoreAuthModule,
     RateAlertHistoryModule,
     RateAlertsModule,
     ScheduledReportsModule,
     PortfolioModule,
-    FeesModule,
     WebhooksModule,
     IdempotencyModule,
     LedgerModule,
@@ -291,7 +286,6 @@ async function createCacheOptions(configService: ConfigService<Configuration>) {
     AdminModule,
     RateLimitModule,
     SessionsModule,
-    TransactionsModule,
     KycModule,
     SupportTicketsModule,
     FeeReportsModule,
