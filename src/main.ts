@@ -18,7 +18,7 @@ async function bootstrap() {
   const configService = app.get(ConfigService<Configuration>);
 
   // Multi-replica WebSocket fan-out through Redis, only when configured (issue #1548).
-  const redisUrl = configService.get<string>('REDIS_URL');
+  const redisUrl = process.env.REDIS_URL;
   if (redisUrl) {
     const redisIoAdapter = new RedisIoAdapter(app);
     await redisIoAdapter.connectToRedis(redisUrl);
@@ -33,16 +33,16 @@ async function bootstrap() {
     .getInstance()
     .set('trust proxy', trustProxy === 'false' ? false : /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
 
-  const port = configService.get<number>('app.port');
+  const port = configService.get('app', { infer: true })?.port;
   if (!port || isNaN(port)) {
     throw new Error(`Invalid PORT: ${port}`);
   }
 
   configureApp(app, configService);
-  const jsonLimit = configService.get<number>('limits.json') ?? 10 * 1024 * 1024;
-  const urlencodedLimit =
-    configService.get<number>('limits.urlencoded') ?? 10 * 1024 * 1024;
-  const allowedOrigins = parseAllowedOrigins(configService.get<string>('ALLOWED_ORIGINS'));
+  const limits = configService.get('limits', { infer: true });
+  const jsonLimit = limits?.json ?? 10 * 1024 * 1024;
+  const urlencodedLimit = limits?.urlencoded ?? 10 * 1024 * 1024;
+  const allowedOrigins = parseAllowedOrigins(process.env.ALLOWED_ORIGINS);
 
   app.use(express.json({ limit: jsonLimit }));
   app.use(express.urlencoded({ limit: urlencodedLimit, extended: true }));
@@ -91,8 +91,9 @@ async function bootstrap() {
   app.useGlobalFilters(new GlobalExceptionFilter());
   app.enableShutdownHooks();
 
-  const nodeEnv = configService.get<string>('app.nodeEnv');
-  const swaggerEnabled = configService.get<boolean>('app.swaggerEnabled');
+  const appConfig = configService.get('app', { infer: true });
+  const nodeEnv = appConfig?.nodeEnv;
+  const swaggerEnabled = appConfig?.swaggerEnabled;
   if (nodeEnv !== 'production' || swaggerEnabled) {
     const swaggerConfig = new DocumentBuilder()
       .setTitle('NexaFx API')

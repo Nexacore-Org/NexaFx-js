@@ -6,7 +6,8 @@ import { OtpPurpose } from './otp.entity';
 const SECRET = 'x'.repeat(32);
 
 /** Small in-memory otps table with the atomic operations the service relies on. */
-function build(secret: string | undefined = SECRET) {
+function build(options: { secret?: string } = { secret: SECRET }) {
+  const { secret } = options;
   const rows: any[] = [];
   const maxOf = (params: any) => params.max;
 
@@ -50,8 +51,10 @@ async function issue(ctx: ReturnType<typeof build>) {
 
 describe('OtpService', () => {
   it('refuses to start without a strong secret', () => {
-    expect(() => build(undefined)).toThrow(/OTP_SECRET/);
-    expect(() => build('short')).toThrow(/OTP_SECRET/);
+    expect(() => build({ secret: undefined })).toThrow(/OTP_SECRET/);
+    expect(() => build({ secret: 'short' })).toThrow(/OTP_SECRET/);
+    expect(() => build({ secret: 'x'.repeat(31) })).toThrow(/OTP_SECRET/);
+    expect(() => build({ secret: ' '.repeat(40) })).toThrow(/OTP_SECRET/);
   });
 
   it('stores the HMAC of the code, never the code, and emails the code', async () => {

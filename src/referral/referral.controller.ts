@@ -9,6 +9,7 @@ import {
   HttpStatus,
   NotFoundException,
   UseGuards,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { ReferralService } from './referral.service';
 import { ApplyReferralDto } from './dto/apply-referral.dto';
@@ -64,13 +65,13 @@ export class ReferralController {
   // back-office operations rather than something a referrer may trigger.
   @UseGuards(JwtAuthGuard, AdminRoleGuard)
   @Post(':id/qualify')
-  qualify(@Param('id') id: string) {
+  qualify(@Param('id', ParseUUIDPipe) id: string) {
     return this.referralService.qualifyReferral(id);
   }
 
   @UseGuards(JwtAuthGuard, AdminRoleGuard)
   @Post(':id/reward')
-  reward(@Param('id') id: string) {
+  reward(@Param('id', ParseUUIDPipe) id: string) {
     return this.referralService.rewardReferral(id);
   }
 }

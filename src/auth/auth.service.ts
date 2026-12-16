@@ -17,6 +17,8 @@ import { PasswordPolicyService } from './password-policy.service';
 import { TokenType } from './token-types';
 import { RefreshTokensService } from '../tokens/refresh-tokens.service';
 import { parseDeviceInfo } from './device-info';
+import { OtpService } from '../otp/otp.service';
+import { OtpPurpose } from '../otp/otp.entity';
 
 /** Set when the user must do something (currently only accept new terms) before money moves. */
 export type RequiresAction = 'accept_terms' | null;
@@ -45,6 +47,7 @@ export class AuthService {
     private readonly passwordService: PasswordService,
     private readonly passwordPolicyService: PasswordPolicyService,
     @Optional() private readonly refreshTokens?: RefreshTokensService,
+    @Optional() private readonly otp?: OtpService,
   ) {}
 
   /**
@@ -173,6 +176,27 @@ export class AuthService {
     }
   }
 
+  /**
+   * Second factor for enrolled accounts. Without a code one is emailed and the
+   * login is refused; the FEATURE_TWO_FA kill switch skips the step. A missing
+   * OTP service fails closed.
+   */
+  private async requireSecondFactor(user: { id: string; email: string }, code?: string) {
+    if (this.otp && !this.otp.isTwoFactorEnabled()) return;
+
+    if (!code) {
+      await this.otp?.generate(user.id, OtpPurpose.TWO_FA, user.email);
+      throw new ForbiddenException({
+        code: 'two_factor_required',
+        message: 'Enter the verification code sent to your email',
+      });
+    }
+
+    if (!this.otp || !(await this.otp.verify(user.id, code, OtpPurpose.TWO_FA))) {
+      throw new UnauthorizedException('Invalid verification code');
+    }
+  }
+
   async login(
     dto: LoginDto,
     context: { ip?: string; userAgent?: string } = {},
@@ -221,6 +245,10 @@ export class AuthService {
     const isDeactivated = await this.deactivationService?.isUserDeactivated(user.id);
     if (user.isActive === false || isDeactivated) {
       throw new UnauthorizedException('Account has been deactivated by an administrator');
+    }
+
+    if (user.require2fa) {
+      await this.requireSecondFactor(user, dto.twoFactorCode);
     }
 
     // Successful login — reset failed attempts and any expired lockout

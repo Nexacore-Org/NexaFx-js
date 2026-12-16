@@ -8,6 +8,7 @@ import {
 import { Server, Socket } from 'socket.io';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { wsCorsOptions } from '../config/ws-cors';
 
 interface BufferedEvent {
   timestamp: number;
@@ -17,7 +18,7 @@ interface BufferedEvent {
 
 const DEFAULT_REPLAY_WINDOW_MS = 5 * 60 * 1000;
 
-@WebSocketGateway({ namespace: '/rates', cors: true })
+@WebSocketGateway({ namespace: '/rates', cors: wsCorsOptions })
 @Injectable()
 export class RatesGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()

@@ -1,3 +1,5 @@
+import { ApiOkResponse } from '@nestjs/swagger';
+import { AdminUserViewDto } from './dto/admin-user-view.dto';
 import { CacheInterceptor, CacheTTL, CacheKey } from '@nestjs/cache-manager';
 import {
   BadRequestException,
@@ -11,6 +13,7 @@ import {
   Res,
   UseGuards,
   UseInterceptors,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { Response } from 'express';
 import { join, resolve, normalize } from 'path';
@@ -93,7 +96,7 @@ export class AdminController {
   @UseGuards(JwtAuthGuard, AdminRoleGuard, IpAllowlistGuard)
   @Patch('transactions/:id/status')
   overrideTransactionStatus(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateTransactionStatusDto,
     @CurrentUser('id') adminId: string,
   ) {
@@ -115,8 +118,9 @@ export class AdminController {
 
   @UseGuards(JwtAuthGuard, AdminRoleGuard, IpAllowlistGuard)
   @Patch('users/:id/status')
+  @ApiOkResponse({ type: AdminUserViewDto })
   updateUserStatus(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateUserStatusDto,
     @CurrentUser('id') adminId: string,
   ) {
@@ -137,8 +141,9 @@ export class AdminController {
 
   @UseGuards(JwtAuthGuard, AdminRoleGuard, IpAllowlistGuard)
   @Patch('users/:id/role')
+  @ApiOkResponse({ type: AdminUserViewDto })
   updateUserRole(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateUserRoleDto,
     @CurrentUser('id') adminId: string,
   ) {
@@ -158,7 +163,7 @@ export class AdminController {
   @UseGuards(JwtAuthGuard, AdminRoleGuard, IpAllowlistGuard)
   @Post('users/:id/impersonate')
   impersonateUser(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ImpersonateUserDto,
     @CurrentUser('id') adminId: string,
   ) {
@@ -168,7 +173,7 @@ export class AdminController {
   @UseGuards(JwtAuthGuard, AdminRoleGuard, IpAllowlistGuard)
   @Get('kyc/:userId/:version/:filename')
   async serveKycFile(
-    @Param('userId') userId: string,
+    @Param('userId', ParseUUIDPipe) userId: string,
     @Param('version') version: string,
     @Param('filename') filename: string,
     @CurrentUser('id') adminId: string,

@@ -30,13 +30,18 @@ export class OtpService {
     // Fail fast: codes HMAC'd with an empty or short key can be recovered
     // offline by hashing all 1,000,000 candidates.
     const secret = this.config.get<string>('otp.secret');
-    if (!secret || secret.length < MIN_SECRET_LENGTH) {
+    if (!secret || secret.trim().length < MIN_SECRET_LENGTH) {
       throw new Error(`OTP_SECRET must be set and at least ${MIN_SECRET_LENGTH} characters long`);
     }
     this.secret = secret;
   }
 
   private readonly secret: string;
+
+  /** False while the FEATURE_TWO_FA kill switch is off. */
+  isTwoFactorEnabled(): boolean {
+    return this.flags ? this.flags.isEnabled(FeatureFlag.TWO_FA) : true;
+  }
 
   private assertTwoFactorEnabled(purpose: OtpPurpose): void {
     if (

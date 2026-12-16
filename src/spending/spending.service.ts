@@ -1,11 +1,12 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Between, LessThanOrEqual, MoreThanOrEqual } from 'typeorm';
+import { Repository, Between, LessThanOrEqual, MoreThanOrEqual, FindOptionsWhere } from 'typeorm';
 import Big from 'big.js';
 import { SpendingCategoryEntity } from './entities/spending-category.entity';
 import { SpendingEntryEntity } from './entities/spending-entry.entity';
 import { CreateSpendingCategoryDto } from './dto/create-spending-category.dto';
 import { CreateSpendingEntryDto } from './dto/create-spending-entry.dto';
+import { QuerySpendingEntriesDto } from './dto/query-spending-entries.dto';
 import { QuerySpendingSummaryDto } from './dto/query-spending-summary.dto';
 
 @Injectable()
@@ -56,16 +57,29 @@ export class SpendingService {
     return this.entryRepo.save(entry);
   }
 
-  async getEntries(userId: string, startDate?: Date, endDate?: Date): Promise<SpendingEntryEntity[]> {
-    const where: any = { userId };
-    if (startDate && endDate) {
-      where.date = Between(startDate, endDate);
-    } else if (startDate) {
-      where.date = MoreThanOrEqual(startDate);
-    } else if (endDate) {
-      where.date = LessThanOrEqual(endDate);
-    }
-    return this.entryRepo.find({ where, order: { date: 'DESC' }, relations: ['category'] });
+  async getEntries(userId: string, query: QuerySpendingEntriesDto = {}) {
+    const { page = 1, limit = 20, startDate, endDate } = query;
+    const start = startDate ? new Date(startDate) : undefined;
+    const end = endDate ? new Date(endDate) : undefined;
+    assertOrdered(start, end);
+
+    const where: FindOptionsWhere<SpendingEntryEntity> = { userId };
+    if (start && end) where.date = Between(start, end);
+    else if (start) where.date = MoreThanOrEqual(start);
+    else if (end) where.date = LessThanOrEqual(end);
+
+    const [data, total] = await this.entryRepo.findAndCount({
+      where,
+      order: { date: 'DESC', id: 'DESC' },
+      relations: ['category'],
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+    return {
+      success: true,
+      data,
+      meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    };
   }
 
   async getSummary(userId: string, query: QuerySpendingSummaryDto) {
@@ -89,37 +103,35 @@ export class SpendingService {
       }
     }
 
-    const entries = await this.getEntries(userId, start, end);
+    assertOrdered(start, end);
 
-    // Group by currency. SpendingEntryEntity has no currency column yet, so
-    // every (old and current) row falls back to 'USD'. Follow-up: add a
-    // currency column + migration (explicitly out of scope here).
-    const byCurrency: Record<string, Big> = {};
-    const byCategory: Record<string, { name: string; color: string; total: number; count: number }> = {};
+    // Aggregated in the database so memory does not grow with the number of entries.
+    const rows = await this.entryRepo
+      .createQueryBuilder('e')
+      .leftJoin('e.category', 'c')
+      .select('e.categoryId', 'categoryId')
+      .addSelect('c.name', 'name')
+      .addSelect('c.color', 'color')
+      .addSelect('SUM(e.amount)', 'total')
+      .addSelect('COUNT(*)', 'count')
+      .where('e.userId = :userId', { userId })
+      .andWhere('e.date BETWEEN :start AND :end', { start, end })
+      .groupBy('e.categoryId')
+      .addGroupBy('c.name')
+      .addGroupBy('c.color')
+      .getRawMany<{ categoryId: string | null; name: string | null; color: string | null; total: string; count: string }>();
 
-    for (const entry of entries) {
-      const amt = Number(entry.amount);
-      const currency = (entry as { currency?: string }).currency || 'USD';
-      byCurrency[currency] = (byCurrency[currency] ?? new Big(0)).plus(amt);
-
-      const catId = entry.categoryId || 'uncategorized';
-      if (!byCategory[catId]) {
-        byCategory[catId] = {
-          name: entry.category?.name || 'Uncategorized',
-          color: entry.category?.color || '#6B7280',
-          total: 0,
-          count: 0,
-        };
-      }
-      byCategory[catId].total += amt;
-      byCategory[catId].count += 1;
-    }
-
-    const categoryBreakdown = Object.entries(byCategory)
-      .map(([categoryId, data]) => ({ categoryId, ...data }))
+    // SpendingEntryEntity has no currency column yet, so everything is USD.
+    const sum = rows.reduce((acc, row) => acc.plus(row.total), new Big(0));
+    const categoryBreakdown = rows
+      .map((row) => ({
+        categoryId: row.categoryId ?? 'uncategorized',
+        name: row.name ?? 'Uncategorized',
+        color: row.color ?? '#6B7280',
+        total: Number(new Big(row.total).toString()),
+        count: Number(row.count),
+      }))
       .sort((a, b) => b.total - a.total);
-
-    const totals = Object.values(byCurrency);
 
     return {
       success: true,
@@ -127,15 +139,17 @@ export class SpendingService {
         period,
         startDate: start,
         endDate: end,
-        // Preserve the legacy numeric field: single-currency total, or the
-        // total of the first currency when multiple are present.
-        totalSpent: Number((totals[0] ?? new Big(0)).toString()),
-        byCurrency: Object.fromEntries(
-          Object.entries(byCurrency).map(([c, t]) => [c, t.toString()]),
-        ),
-        transactionCount: entries.length,
+        totalSpent: Number(sum.toString()),
+        byCurrency: (rows.length > 0 ? { USD: sum.toString() } : {}) as Record<string, string>,
+        transactionCount: categoryBreakdown.reduce((n, c) => n + c.count, 0),
         categoryBreakdown,
       },
     };
+  }
+}
+
+function assertOrdered(start?: Date, end?: Date): void {
+  if (start && end && start > end) {
+    throw new BadRequestException('startDate must not be after endDate');
   }
 }

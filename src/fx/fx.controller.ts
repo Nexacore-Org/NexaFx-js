@@ -8,6 +8,7 @@ import {
   HttpCode,
   HttpStatus,
   Header,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { CacheInterceptor, CacheTTL } from '@nestjs/cache-manager';
 import { UseInterceptors } from '@nestjs/common';
@@ -18,7 +19,7 @@ import { RequireFeature } from '../modules/feature-flags/require-feature.decorat
 import { FeatureFlag } from '../modules/feature-flags/feature-flags.catalog';
 
 const exchangeRateCacheTtlSeconds = parseInt(
-  process.env.EXCHANGE_RATES_CACHE_TTL_SECONDS ||
+  process.env.EXCHANGE_RATE_CACHE_TTL ||
     process.env.CACHE_EXCHANGE_RATE_TTL_SECONDS ||
     '60',
   10,
@@ -50,7 +51,7 @@ export class FxController {
   @Post('trades/:id/reverse')
   @RequireFeature(FeatureFlag.FX_TRADING)
   @IdempotentRoute()
-  reverseTrade(@Param('id') id: string, @CurrentUser('sub') userId: string) {
+  reverseTrade(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') userId: string) {
     return this.fxService.reverseTrade(id, userId);
   }
 

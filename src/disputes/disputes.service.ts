@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ConflictException, Logger } from '@nestjs/common';
 import { CronExpression } from '@nestjs/schedule';
 import { ClusterCron } from '../common/locks/cluster-cron.decorator';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -10,6 +10,7 @@ import { Dispute, DisputeStatus } from './dispute.entity';
 import { FileDisputeDto, DisputeMessageDto, EscalateDisputeDto } from './dto/dispute.dto';
 import { TransactionStatus } from '../transactions/transaction.entity';
 import { TransactionsService } from '../transactions/transactions.service';
+import { clampPaging } from '../common/dtos/pagination-query.dto';
 
 export interface OpenDisputeDto {
   transactionId: string;
@@ -70,7 +71,8 @@ export class DisputesService {
     };
   }
 
-  async findAllByUser(userId: string, page = 1, limit = 20) {
+  async findAllByUser(userId: string, rawPage?: number, rawLimit?: number) {
+    const { page, limit } = clampPaging(rawPage, rawLimit);
     const offset = (page - 1) * limit;
 
     const [items, total] = await this.disputeRepo.findAndCount({
@@ -125,7 +127,7 @@ export class DisputesService {
     }
 
     if (dispute.status === 'resolved' || dispute.status === 'rejected') {
-      throw new Error('Cannot escalate a resolved or rejected dispute');
+      throw new ConflictException('Cannot escalate a resolved or rejected dispute');
     }
 
     dispute.escalationLevel += 1;

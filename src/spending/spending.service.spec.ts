@@ -19,7 +19,10 @@ describe('SpendingService (#1585)', () => {
     save: jest.Mock;
     remove: jest.Mock;
   };
+  let qb: Record<string, jest.Mock>;
   let entryRepo: {
+    createQueryBuilder: jest.Mock;
+    findAndCount: jest.Mock;
     find: jest.Mock;
     create: jest.Mock;
     save: jest.Mock;
@@ -33,7 +36,14 @@ describe('SpendingService (#1585)', () => {
       save: jest.fn(async (value) => ({ id: 'cat-1', ...value })),
       remove: jest.fn(),
     };
+    qb = {};
+    for (const m of ['leftJoin', 'select', 'addSelect', 'where', 'andWhere', 'groupBy', 'addGroupBy']) {
+      qb[m] = jest.fn(() => qb);
+    }
+    qb.getRawMany = jest.fn().mockResolvedValue([]);
     entryRepo = {
+      createQueryBuilder: jest.fn(() => qb),
+      findAndCount: jest.fn().mockResolvedValue([[], 0]),
       find: jest.fn().mockResolvedValue([]),
       create: jest.fn((value) => value),
       save: jest.fn(async (value) => ({ id: 'entry-1', ...value })),
@@ -85,18 +95,9 @@ describe('SpendingService (#1585)', () => {
 
   describe('getSummary', () => {
     it('sums totals with exact decimals and groups by category', async () => {
-      entryRepo.find.mockResolvedValue([
-        {
-          amount: 10,
-          categoryId: 'cat-food',
-          category: { name: 'Food', color: '#111111' },
-        },
-        {
-          amount: 2.5,
-          categoryId: 'cat-food',
-          category: { name: 'Food', color: '#111111' },
-        },
-        { amount: 7.5 },
+      qb.getRawMany.mockResolvedValue([
+        { categoryId: null, name: null, color: null, total: '7.50000000', count: '1' },
+        { categoryId: 'cat-food', name: 'Food', color: '#111111', total: '12.50000000', count: '2' },
       ]);
 
       const summary = await service.getSummary('user-1', { period: 'month' });
@@ -128,18 +129,17 @@ describe('SpendingService (#1585)', () => {
 
       await service.getSummary('user-1', { startDate: start, endDate: end });
 
-      const arg = entryRepo.find.mock.calls[0][0];
-      expect(arg.where.date._type).toBe('between');
-      expect(arg.where.date._value).toEqual([new Date(start), new Date(end)]);
+      expect(qb.andWhere).toHaveBeenCalledWith('e.date BETWEEN :start AND :end', {
+        start: new Date(start),
+        end: new Date(end),
+      });
     });
 
     it('uses a rolling seven-day window for the week period', async () => {
       await service.getSummary('user-1', { period: 'week' });
 
-      const arg = entryRepo.find.mock.calls[0][0];
-      const [from, to] = arg.where.date._value as [Date, Date];
+      const { start: from, end: to } = qb.andWhere.mock.calls[0][1] as { start: Date; end: Date };
       const days = Math.round((to.getTime() - from.getTime()) / 86_400_000);
-      expect(arg.where.date._type).toBe('between');
       expect(days).toBe(7);
     });
 
@@ -149,6 +149,19 @@ describe('SpendingService (#1585)', () => {
       expect(summary.data.transactionCount).toBe(0);
       expect(summary.data.totalSpent).toBe(0);
       expect(summary.data.categoryBreakdown).toEqual([]);
+    });
+  });
+
+  describe('getEntries', () => {
+    it('paginates and rejects a reversed date range', async () => {
+      await service.getEntries('user-1', { page: 3, limit: 10 });
+      expect(entryRepo.findAndCount).toHaveBeenCalledWith(
+        expect.objectContaining({ skip: 20, take: 10 }),
+      );
+
+      await expect(
+        service.getEntries('user-1', { startDate: '2026-02-01', endDate: '2026-01-01' }),
+      ).rejects.toThrow('startDate must not be after endDate');
     });
   });
 });

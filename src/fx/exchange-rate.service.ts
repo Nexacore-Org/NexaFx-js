@@ -134,7 +134,7 @@ export class ExchangeRateService {
       this.http.get<{ rates: Record<string, number> }>(url, { timeout: 4000, maxRedirects: 0 }),
     );
     const rate = res.data.rates[target.toUpperCase()];
-    if (!Number.isFinite(rate) || rate <= 0) throw new Error(`Rate not found for ${target}`);
+    if (!Number.isFinite(rate) || rate <= 0) throw new ServiceUnavailableException(`Rate not found for ${target}`);
     return { rate, provider: 'openexchangerates', fetchedAt: new Date() };
   }
 
@@ -153,7 +153,7 @@ export class ExchangeRateService {
     );
     const rateKey = `${base.toUpperCase()}${target.toUpperCase()}`;
     const rate = res.data.quotes?.[rateKey];
-    if (!Number.isFinite(rate) || rate <= 0) throw new Error(`Rate not found for ${target}`);
+    if (!Number.isFinite(rate) || rate <= 0) throw new ServiceUnavailableException(`Rate not found for ${target}`);
     return { rate, provider: 'exchangeratehost', fetchedAt: new Date() };
   }
 }
