@@ -1,3 +1,4 @@
+import { addDays, addMonthsClamped } from '../common/date/date-range';
 import {
   ConflictException,
   Inject,
@@ -269,6 +270,9 @@ export class ScheduledReportsService {
   }
 
   private periodStartForFrequency(now: Date, frequency: ReportFrequency): Date {
+    if (frequency === ReportFrequency.WEEKLY) return addDays(now, -7);
+    if (frequency === ReportFrequency.MONTHLY) return addMonthsClamped(now, -1);
+    return addDays(now, -1);
     const start = new Date(now);
     if (frequency === ReportFrequency.WEEKLY) {
       start.setDate(start.getDate() - 7);
@@ -281,18 +285,17 @@ export class ScheduledReportsService {
   }
 
   private computeNextRun(frequency: ReportFrequency, from = new Date()): Date {
-    const next = new Date(from);
     switch (frequency) {
       case ReportFrequency.DAILY:
-        next.setDate(next.getDate() + 1);
-        break;
+        return addDays(from, 1);
       case ReportFrequency.WEEKLY:
-        next.setDate(next.getDate() + 7);
-        break;
+        return addDays(from, 7);
       case ReportFrequency.MONTHLY:
+        return addMonthsClamped(from, 1);
+      default:
+        return new Date(from);
         return this.addMonths(from, 1);
     }
-    return next;
   }
 
   /** `setMonth` rolls 31 January over into March; clamp to the month's end. */

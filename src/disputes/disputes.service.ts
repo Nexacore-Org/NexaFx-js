@@ -1,8 +1,9 @@
-import { Injectable, NotFoundException, BadRequestException, ConflictException, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { CronExpression } from '@nestjs/schedule';
 import { ClusterCron } from '../common/locks/cluster-cron.decorator';
 import { InjectRepository } from '@nestjs/typeorm';
-import { LessThan, Repository } from 'typeorm';
+import { In, LessThan, MoreThan, Repository } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DisputeEntity } from './entities/dispute.entity';
 import { DisputeMessageEntity } from './entities/dispute-message.entity';
@@ -23,6 +24,8 @@ export interface ResolveDisputeDto {
   resolution: string;
 }
 
+const AUTO_CLOSE_BATCH = 200;
+
 @Injectable()
 export class DisputesService {
   private readonly logger = new Logger(DisputesService.name);
@@ -36,6 +39,7 @@ export class DisputesService {
     private readonly disputeV2Repo: Repository<Dispute>,
     private readonly transactionsService: TransactionsService,
     private readonly eventEmitter: EventEmitter2,
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   async fileDispute(userId: string, dto: FileDisputeDto) {
@@ -303,24 +307,56 @@ export class DisputesService {
 
   @ClusterCron(CronExpression.EVERY_DAY_AT_MIDNIGHT, 'disputes:auto-close-stale')
   async autoCloseStaleDisputes(): Promise<void> {
-    const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const stale = await this.disputeV2Repo.find({
-      where: [
-        { status: DisputeStatus.OPEN, createdAt: LessThan(cutoff) },
-        { status: DisputeStatus.UNDER_REVIEW, createdAt: LessThan(cutoff) },
-      ],
-    });
+    const days =
+      this.config?.get<number>('disputes.autoCloseAfterDays') ?? 30;
+    const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const openStatuses = [DisputeStatus.OPEN, DisputeStatus.UNDER_REVIEW];
+    let lastId: string | null = null;
 
-    for (const dispute of stale) {
-      dispute.status = DisputeStatus.RESOLVED;
-      dispute.resolution = 'Auto-closed after 30 days';
-      dispute.resolvedAt = new Date();
-      await this.disputeV2Repo.save(dispute);
-      this.eventEmitter.emit('dispute.auto_closed', {
-        disputeId: dispute.id,
-        userId: dispute.userId,
+    for (;;) {
+      const batch: Dispute[] = await this.disputeV2Repo.find({
+        select: { id: true },
+        where: {
+          status: In(openStatuses),
+          createdAt: LessThan(cutoff),
+          ...(lastId ? { id: MoreThan(lastId) } : {}),
+        },
+        order: { id: 'ASC' },
+        take: AUTO_CLOSE_BATCH,
       });
-      this.logger.log(`Auto-closed dispute ${dispute.id}`);
+      if (batch.length === 0) break;
+      const ids = batch.map((d) => d.id);
+      lastId = ids[ids.length - 1]!;
+
+      try {
+        // The status guard means a resolution written meanwhile is left alone.
+        const result = await this.disputeV2Repo
+          .createQueryBuilder()
+          .update(Dispute)
+          .set({
+            status: DisputeStatus.RESOLVED,
+            resolution: `Auto-closed after ${days} days`,
+            resolvedAt: new Date(),
+          })
+          .where('id IN (:...ids)', { ids })
+          .andWhere('status IN (:...openStatuses)', { openStatuses })
+          .returning(['id', 'userId'])
+          .execute();
+
+        for (const row of result.raw as Array<{ id: string; userId: string }>) {
+          this.eventEmitter.emit('dispute.auto_closed', {
+            disputeId: row.id,
+            userId: row.userId,
+          });
+          this.logger.log(`Auto-closed dispute ${row.id}`);
+        }
+      } catch (error) {
+        this.logger.error(
+          `Auto-close failed for disputes ${ids[0]}..${lastId}: ${(error as Error).message}`,
+        );
+      }
+
+      if (batch.length < AUTO_CLOSE_BATCH) break;
     }
   }
 }

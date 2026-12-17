@@ -18,11 +18,16 @@ describe('LedgerVerificationService', () => {
   let auditService: jest.Mocked<Pick<AuditService, 'log'>>;
   let service: LedgerVerificationService;
 
-  const mockQueryBuilder = (total: string) => {
+  const mockQueryBuilder = (total: string, accountId = 'acc-1') => {
     const qb = {
       select: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
       where: jest.fn().mockReturnThis(),
-      getRawOne: jest.fn().mockResolvedValue({ total }),
+      groupBy: jest.fn().mockReturnThis(),
+      addGroupBy: jest.fn().mockReturnThis(),
+      getRawMany: jest
+        .fn()
+        .mockResolvedValue([{ accountId, currency: 'USD', total }]),
     };
     return qb;
   };
@@ -109,6 +114,28 @@ describe('LedgerVerificationService', () => {
 
     const result = await service.verify();
 
+    expect(result.discrepancyCount).toBe(1);
+  });
+
+  it('issues one grouped query per page, not per wallet', async () => {
+    const page = (n: number, prefix: string) =>
+      Array.from({ length: n }, (_, i) =>
+        makeWallet(`${prefix}-${i}`, 'USD', 0),
+      );
+    walletRepo.find
+      .mockResolvedValueOnce(page(1000, 'a'))
+      .mockResolvedValueOnce(page(1000, 'b'))
+      .mockResolvedValueOnce(page(5, 'c'));
+    txRepo.createQueryBuilder.mockReturnValue(
+      mockQueryBuilder('7', 'b-3') as any,
+    );
+    resultRepo.create.mockImplementation((row) => row as any);
+    resultRepo.save.mockImplementation(async (row) => row as any);
+
+    const result = await service.verify();
+
+    expect(txRepo.createQueryBuilder).toHaveBeenCalledTimes(3);
+    expect(result.totalChecked).toBe(2005);
     expect(result.discrepancyCount).toBe(1);
   });
 });
