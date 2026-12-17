@@ -1,4 +1,5 @@
-import { IsDateString, IsNumber, IsOptional, IsPositive, IsString, IsUUID, Length, Max } from 'class-validator';
+import { IsDateString, IsNumber, IsOptional, IsPositive, IsString, IsUUID, Max } from 'class-validator';
+import { IsSupportedCurrency } from '../../../common/decorators/is-supported-currency.decorator';
 
 export class CreateEscrowDto {
   @IsUUID()
@@ -10,7 +11,7 @@ export class CreateEscrowDto {
   amount!: number;
 
   @IsString()
-  @Length(3, 10)
+  @IsSupportedCurrency()
   currency!: string;
 
   @IsOptional()

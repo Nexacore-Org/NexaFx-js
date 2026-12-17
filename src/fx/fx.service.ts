@@ -21,6 +21,12 @@ import { AccountFreezeService } from '../modules/account-freeze/services/account
 
 import { FxQuoteCache, RedisFxQuoteStore, type RedisLikeClient } from './fx-quote-cache';
 
+/**
+ * Spreads are stored as fractions (0.005 = 0.5%), matching the DB default.
+ * Anything outside [0, MAX_SPREAD) would zero or invert the customer rate.
+ */
+const MAX_SPREAD = 0.2;
+
 export interface ExecuteTradeDto {
   userId?: string;
   fromCurrency: string;
@@ -156,6 +162,39 @@ export class FxService {
       this.volumeTracker.set(pairKey, (this.volumeTracker.get(pairKey) || 0) + dto.fromAmount);
       return manager.save(FxTrade, trade);
     });
+  }
+
+  /**
+   * Customers get the market rate minus the configured spread for the pair
+   * (`currency_pairs.spreadPercent`, set through `PATCH /admin/spreads`, issue #1520).
+   * Spreads are fractions (0.005 = 0.5%). A pair without an active row is
+   * rejected rather than silently priced at the market rate with no spread.
+   */
+  private async applySpread(marketRate: number, from: string, to: string): Promise<number> {
+    if (!this.pairRepo) {
+      this.logger.warn(`No currency pair repository available; cannot price ${from}/${to}`);
+      throw new UnprocessableEntityException('This pair cannot be priced');
+    }
+    const pair = await this.pairRepo.findOne({
+      where: { fromCurrency: from.toUpperCase(), toCurrency: to.toUpperCase() },
+    });
+    if (!pair || pair.isActive === false) {
+      this.logger.warn(`No active currency pair configured for ${from}/${to}`);
+      throw new UnprocessableEntityException('This pair cannot be priced');
+    }
+    // A fraction: 0.005 is 0.5%. Anything outside [0, MAX_SPREAD) would zero or
+    // invert the rate, so refuse to price rather than guess.
+    const spread = Number(pair.spreadPercent);
+    if (!Number.isFinite(spread) || spread < 0 || spread >= MAX_SPREAD) {
+      this.logger.error(`Invalid spread ${pair.spreadPercent} for ${from}/${to}`);
+      throw new UnprocessableEntityException('This pair cannot be priced');
+    }
+    const adjusted = Number((marketRate * (1 - spread)).toFixed(8));
+    if (!(adjusted > 0) || !Number.isFinite(adjusted)) {
+      this.logger.error(`Spread ${spread} produced non-positive rate for ${from}/${to}`);
+      throw new UnprocessableEntityException('This pair cannot be priced');
+    }
+    return adjusted;
   }
 
   async reverseTrade(id: string, userId: string): Promise<FxTrade> {
