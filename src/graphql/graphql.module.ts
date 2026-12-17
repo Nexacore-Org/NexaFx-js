@@ -38,6 +38,7 @@ export const depthLimit =
       autoSchemaFile: true,
       sortSchema: true,
       path: '/graphql',
+      context: ({ req, res }: { req: unknown; res: unknown }) => ({ req, res }),
       introspection: !isProduction,
       playground: !isProduction,
       validationRules: [depthLimit(maxDepth)],

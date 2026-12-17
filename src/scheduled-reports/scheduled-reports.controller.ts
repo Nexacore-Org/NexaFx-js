@@ -1,4 +1,11 @@
 import {
+  ApiBearerAuth,
+  ApiCreatedResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
+import {
   Body,
   Controller,
   Delete,
@@ -20,11 +27,15 @@ import { ListScheduledReportsDto } from './dto/list-scheduled-reports.dto';
 import { UpdateScheduledReportDto } from './dto/update-scheduled-report.dto';
 import { ScheduledReportsService } from './scheduled-reports.service';
 
+@ApiTags('scheduled reports')
+@ApiBearerAuth('access-token')
 @Controller('scheduled-reports')
 @UseGuards(JwtAuthGuard)
 export class ScheduledReportsController {
   constructor(private readonly reportsService: ScheduledReportsService) {}
 
+  @ApiOperation({ summary: 'Create' })
+  @ApiCreatedResponse({ description: 'Success' })
   @Post()
   @HttpCode(HttpStatus.CREATED)
   create(
@@ -34,6 +45,8 @@ export class ScheduledReportsController {
     return this.reportsService.create(userId, dto);
   }
 
+  @ApiOperation({ summary: 'Find all' })
+  @ApiOkResponse({ description: 'Success' })
   @Get()
   findAll(
     @Query() query: ListScheduledReportsDto,
@@ -46,6 +59,8 @@ export class ScheduledReportsController {
     );
   }
 
+  @ApiOperation({ summary: 'Find runs' })
+  @ApiOkResponse({ description: 'Success' })
   @Get(':id/runs')
   findRuns(
     @Param('id', ParseUUIDPipe) id: string,
@@ -60,6 +75,8 @@ export class ScheduledReportsController {
     );
   }
 
+  @ApiOperation({ summary: 'Update' })
+  @ApiOkResponse({ description: 'Success' })
   @Patch(':id')
   update(
     @Param('id', ParseUUIDPipe) id: string,
@@ -69,6 +86,8 @@ export class ScheduledReportsController {
     return this.reportsService.update(id, userId, dto);
   }
 
+  @ApiOperation({ summary: 'Deactivate' })
+  @ApiOkResponse({ description: 'Success' })
   @Patch(':id/deactivate')
   deactivate(
     @Param('id', ParseUUIDPipe) id: string,
@@ -77,6 +96,8 @@ export class ScheduledReportsController {
     return this.reportsService.deactivate(id, userId);
   }
 
+  @ApiOperation({ summary: 'Activate' })
+  @ApiOkResponse({ description: 'Success' })
   @Post(':id/activate')
   @HttpCode(HttpStatus.OK)
   activate(
@@ -86,6 +107,8 @@ export class ScheduledReportsController {
     return this.reportsService.activate(id, userId);
   }
 
+  @ApiOperation({ summary: 'Remove' })
+  @ApiOkResponse({ description: 'Success' })
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(

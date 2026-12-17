@@ -7,6 +7,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import * as request from 'supertest';
 import type { Server } from 'http';
+import { AuditService } from '../src/audit/audit.service';
 import { RolesGuard } from '../src/auth/guards/roles.guard';
 import { Role } from '../src/auth/enums/role.enum';
 import { JwtAuthGuard } from '../src/modules/auth/guards/jwt.guard';
@@ -58,6 +59,7 @@ describe('Support tickets (e2e)', () => {
         { provide: APP_GUARD, useValue: authStub },
         { provide: APP_GUARD, useClass: RolesGuard },
         { provide: SupportTicketsService, useValue: service },
+        { provide: AuditService, useValue: { log: jest.fn() } },
       ],
     })
       .overrideGuard(JwtAuthGuard)

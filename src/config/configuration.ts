@@ -257,6 +257,11 @@ export default () => {
       refereeRewardAmount: parseFloat(
         process.env.REFERRAL_REFEREE_REWARD_AMOUNT || '0',
       ),
+      qualifyingAmountUsd: parseFloat(
+        process.env.REFERRAL_QUALIFYING_AMOUNT_USD || '10',
+      ),
+      autoReward: process.env.REFERRAL_AUTO_REWARD === 'true',
+      blockSharedIp: process.env.REFERRAL_BLOCK_SHARED_IP !== 'false',
     },
 
     // AML monitoring configuration
@@ -299,8 +304,16 @@ export default () => {
         process.env.AML_CRITICAL_VALUE_THRESHOLD_USD || '50000',
       ),
       watchlistPath: process.env.AML_WATCHLIST_PATH || '',
+      blockOnSanctionsMatch:
+        process.env.AML_BLOCK_ON_SANCTIONS_MATCH !== 'false',
       screeningSimilarityThreshold: parseFloat(
         process.env.AML_SCREENING_SIMILARITY_THRESHOLD || '0.92',
+      ),
+    },
+    disputes: {
+      autoCloseAfterDays: parseInt(
+        process.env.DISPUTES_AUTO_CLOSE_AFTER_DAYS || '30',
+        10,
       ),
     },
     // FX configuration
@@ -350,7 +363,26 @@ export default () => {
       maxPerUser: parseInt(process.env.RATE_ALERTS_MAX_PER_USER || '20', 10),
     },
 
+    retention: {
+      activityFeedDays: parseInt(
+        process.env.ACTIVITY_FEED_RETENTION_DAYS || '365',
+        10,
+      ),
+      scheduledReportRunDays: parseInt(
+        process.env.SCHEDULED_REPORT_RUN_RETENTION_DAYS || '90',
+        10,
+      ),
+      rateAlertHistoryDays: parseInt(
+        process.env.RATE_ALERT_HISTORY_RETENTION_DAYS || '365',
+        10,
+      ),
+    },
+
     scheduledReports: {
+      maxConsecutiveFailures: parseInt(
+        process.env.SCHEDULED_REPORTS_MAX_FAILURES || '10',
+        10,
+      ),
       maxActivePerUser: parseInt(
         process.env.SCHEDULED_REPORTS_MAX_ACTIVE_PER_USER || '10',
         10,

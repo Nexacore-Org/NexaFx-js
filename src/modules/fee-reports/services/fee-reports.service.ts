@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { resolvePeriod } from '../../../common/date/date-range';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import Big from 'big.js';
@@ -38,10 +39,10 @@ export class FeeReportsService {
   }
 
   async generate(userId: string, dto: GenerateFeeReportDto): Promise<FeeReportEntity> {
-    const { startDate, endDate } = this.resolveDateRange(dto.period, dto.startDate, dto.endDate);
-    if (startDate > endDate) {
-      throw new BadRequestException('startDate must be <= endDate');
-    }
+    const { startDate, endDate } = resolvePeriod(dto.period, new Date(), {
+      startStr: dto.startDate,
+      endStr: dto.endDate,
+    });
 
     const results = await this.feeRecordRepo
       .createQueryBuilder('f')
@@ -72,33 +73,5 @@ export class FeeReportsService {
     });
 
     return this.feeReportRepo.save(report);
-  }
-
-  private resolveDateRange(
-    period: FeeReportPeriod,
-    startStr?: string,
-    endStr?: string,
-  ): { startDate: Date; endDate: Date } {
-    const endDate = endStr ? new Date(endStr) : new Date();
-    let startDate: Date;
-
-    if (startStr) {
-      startDate = new Date(startStr);
-    } else {
-      startDate = new Date(endDate);
-      switch (period) {
-        case 'daily':
-          startDate.setDate(startDate.getDate() - 1);
-          break;
-        case 'weekly':
-          startDate.setDate(startDate.getDate() - 7);
-          break;
-        case 'monthly':
-          startDate.setMonth(startDate.getMonth() - 1);
-          break;
-      }
-    }
-
-    return { startDate, endDate };
   }
 }

@@ -1,3 +1,4 @@
+import { DomainEvent } from '../common/events/domain-events';
 import { Injectable, BadRequestException, ConflictException, ForbiddenException, Logger, NotFoundException, Optional, ServiceUnavailableException, UnprocessableEntityException, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
@@ -18,6 +19,7 @@ import { UserDeactivationService } from '../modules/user-deactivation/services/u
 import { FeesService } from '../fees/fees.service';
 import { AccountFreezeService } from '../modules/account-freeze/services/account-freeze.service';
 import { ExchangeRateService } from '../fx/exchange-rate.service';
+import { AmlGateService } from '../aml/aml-gate.service';
 import { TransactionEvent } from '../common/events/transaction-events';
 
 export interface TransferDto {
@@ -114,7 +116,36 @@ export class TransactionsService implements OnModuleInit {
     private readonly deactivationService: UserDeactivationService,
     private readonly termsService: TermsAcceptanceService,
     @Optional() private readonly accountFreezeService?: AccountFreezeService,
+    @Optional() private readonly amlGate?: AmlGateService,
   ) {}
+
+  /** Tells admins about large movements; never affects the transaction. */
+  private async alertIfHighValue(
+    userId: string,
+    tx: Transaction,
+  ): Promise<void> {
+    try {
+      const threshold =
+        Number(process.env.WITHDRAWAL_LARGE_AMOUNT_THRESHOLD_USD) || 10000;
+      const currency = String(tx.currency).toUpperCase();
+      const rate =
+        currency === 'USD'
+          ? 1
+          : (await this.exchangeRateService.getRate(currency, 'USD')).rate;
+      if (Number(tx.amount) * rate <= threshold) return;
+      this.events.emit(DomainEvent.ADMIN_HIGH_VALUE, {
+        type: 'high-value-transaction',
+        severity: 'high',
+        title: 'High-value transaction',
+        message: `Transaction ${tx.id}: ${tx.amount} ${currency}`,
+        metadata: { userId, transactionId: tx.id },
+      });
+    } catch (error) {
+      this.logger.warn(
+        `High-value check failed for ${tx.id}: ${(error as Error).message}`,
+      );
+    }
+  }
 
   /** Deadline after which the scheduled job times out a still-PENDING transaction. */
   private nextPendingTimeoutAt(): Date {
@@ -180,6 +211,14 @@ export class TransactionsService implements OnModuleInit {
     if (!receiver || (await this.deactivationService.isUserDeactivated(dto.receiverId))) {
       throw new NotFoundException('Receiver not found');
     }
+
+    // Watchlist screening happens before any row or balance changes.
+    await this.amlGate?.assertTransferAllowed({
+      senderId: dto.senderId,
+      counterpartyName: `${receiver.firstName} ${receiver.lastName}`.trim(),
+      amount: dto.amount,
+      currency: dto.currency,
+    });
 
     // Generate a reference when omitted; replay an identical duplicate, else 409.
     if (!dto.reference) {
@@ -254,6 +293,7 @@ export class TransactionsService implements OnModuleInit {
       reference: tx.reference,
       timestamp: new Date(),
     });
+    void this.alertIfHighValue(dto.senderId, tx);
     succeeded = true;
     return tx;
     } finally {
@@ -617,6 +657,7 @@ export class TransactionsService implements OnModuleInit {
         });
         await this.usersService.invalidateWalletBalanceCache(dto.userId);
         this.events.emit(TransactionEvent.WITHDRAWAL_COMPLETED, { transactionId: tx.id, userId: dto.userId });
+      void this.alertIfHighValue(dto.userId, tx);
         succeeded = true;
         return tx;
       } catch (err) {
@@ -894,7 +935,10 @@ export class TransactionsService implements OnModuleInit {
       }
     }
 
-    this.events.emit(TransactionEvent.CANCELLED, { transactionId: tx.id });
+    this.events.emit(TransactionEvent.CANCELLED, {
+      transactionId: tx.id,
+      senderId: tx.senderId,
+    });
     return tx;
   }
 

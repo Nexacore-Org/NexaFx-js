@@ -1,5 +1,7 @@
+import { DomainEvent } from '../common/events/domain-events';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
-import { Inject, Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import { Inject, Injectable, Optional, NotFoundException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Cache } from 'cache-manager';
 import { ConfigService } from '@nestjs/config';
@@ -37,6 +39,7 @@ export class UsersService {
     private readonly usersRepository: Repository<User>,
     @Inject(CACHE_MANAGER) private readonly cacheManager: Cache,
     private readonly configService: ConfigService,
+    @Optional() private readonly events?: EventEmitter2,
   ) {}
 
   private get walletBalanceCacheTtl(): number {
@@ -165,7 +168,15 @@ export class UsersService {
   async update(id: string, dto: UpdateUserDto): Promise<User> {
     const user = await this.findById(id);
     Object.assign(user, dto);
-    return this.usersRepository.save(user);
+    const saved = await this.usersRepository.save(user);
+    // Field names only: the values are personal data.
+    const fields = Object.entries(dto)
+      .filter(([, value]) => value !== undefined)
+      .map(([key]) => key);
+    if (fields.length > 0) {
+      this.events?.emit(DomainEvent.PROFILE_UPDATED, { userId: id, fields });
+    }
+    return saved;
   }
 
   /**

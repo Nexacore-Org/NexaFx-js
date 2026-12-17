@@ -247,6 +247,7 @@ export class BulkPaymentsService {
 
     this.eventEmitter.emit('bulk-payment.completed', {
       bulkPaymentId,
+      userId: bulkPayment.userId,
       status: finalStatus,
       successCount,
       failCount,

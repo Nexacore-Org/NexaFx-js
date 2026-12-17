@@ -1,3 +1,4 @@
+import { addMonthsClamped } from '../../../common/date/date-range';
 import { BadRequestException } from '@nestjs/common';
 import { FeeReportEntity } from '../entities/fee-report.entity';
 import { FeeReportsService } from './fee-reports.service';
@@ -73,7 +74,7 @@ describe('FeeReportsService', () => {
       await service.generate('user-1', { period, endDate });
 
       const expectedStart = new Date(endDate);
-      expectedStart.setDate(expectedStart.getDate() - days);
+      expectedStart.setUTCDate(expectedStart.getUTCDate() - days);
       expect(dateParams()).toEqual({
         startDate: expectedStart,
         endDate: new Date(endDate),
@@ -84,7 +85,7 @@ describe('FeeReportsService', () => {
       await service.generate('user-1', { period: 'monthly', endDate });
 
       const expectedStart = new Date(endDate);
-      expectedStart.setMonth(expectedStart.getMonth() - 1);
+      expectedStart.setTime(addMonthsClamped(expectedStart, -1).getTime());
       expect(dateParams()).toEqual({
         startDate: expectedStart,
         endDate: new Date(endDate),

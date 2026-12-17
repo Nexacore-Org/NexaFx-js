@@ -1,4 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bull';
+import type { Queue } from 'bull';
+import { randomUUID } from 'crypto';
+import { QUEUE_NAMES } from '../queues/queue.constants';
+import { PUSH_DELIVERY_JOB } from './push/push-delivery';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -35,7 +40,33 @@ export class NotificationBatchingService {
     private readonly prefRepo: Repository<NotificationPreference>,
     private readonly pushService: PushNotificationService,
     private readonly preferencesService: NotificationPreferencesService,
+    @Optional()
+    @InjectQueue(QUEUE_NAMES.NOTIFICATION)
+    private readonly queue?: Queue,
   ) {}
+
+  /** One retryable job per device; sends inline when Bull is disabled. */
+  private async sendPush(
+    userId: string,
+    eventType: NotificationEventType,
+    payload: PushPayload,
+  ): Promise<void> {
+    if (!this.queue) {
+      await this.pushService.sendToUser(userId, payload);
+      return;
+    }
+    const transactionId = payload.data?.transactionId;
+    const dedupeKey = transactionId
+      ? `${eventType}:${payload.title}:${transactionId}`
+      : randomUUID();
+    for (const tokenId of await this.pushService.listTokenIds(userId)) {
+      await this.queue.add(
+        PUSH_DELIVERY_JOB,
+        { userId, tokenId, payload, dedupeKey },
+        { jobId: `${dedupeKey}:${tokenId}` },
+      );
+    }
+  }
 
   private get batchWindowMs(): number {
     return this.config.get<number>(
@@ -65,7 +96,10 @@ export class NotificationBatchingService {
       return;
     }
 
-    const batchingEnabled = await this.isUserBatchingEnabled(userId);
+    const batchingEnabled = await this.isUserBatchingEnabled(
+      userId,
+      eventType,
+    );
     if (!batchingEnabled) {
       await this.deliverSingle(userId, eventType, payload);
       return;
@@ -107,7 +141,7 @@ export class NotificationBatchingService {
         eventType,
       );
       if (shouldPush) {
-        await this.pushService.sendToUser(userId, payload);
+        await this.sendPush(userId, eventType, payload);
       }
     } catch (err: any) {
       this.logger.error(`Failed to send push notification: ${err.message}`);
@@ -143,7 +177,7 @@ export class NotificationBatchingService {
                   body: `${latest.payload.body} (+${deduped.length - 1} more)`,
                 }
               : latest.payload;
-          await this.pushService.sendToUser(userId, batchPayload);
+          await this.sendPush(userId, eventType, batchPayload);
         }
       } catch (err: any) {
         this.logger.error(`Failed to send batched push: ${err.message}`);
@@ -214,16 +248,23 @@ export class NotificationBatchingService {
     return result;
   }
 
-  private async isUserBatchingEnabled(userId: string): Promise<boolean> {
-    const pref = await this.prefRepo.findOne({
-      where: {
-        userId,
-        channel: NotificationChannel.IN_APP,
-        eventType: NotificationEventType.SYSTEM,
-      },
-    });
-    if (pref && !pref.batchingEnabled) return false;
-    return true;
+  /** The pair being dispatched wins; (in_app, system) is the account default. */
+  private async isUserBatchingEnabled(
+    userId: string,
+    eventType: NotificationEventType,
+  ): Promise<boolean> {
+    const own = await this.preferencesService.getPreference(
+      userId,
+      NotificationChannel.PUSH,
+      eventType,
+    );
+    if (own) return own.batchingEnabled;
+    const fallback = await this.preferencesService.getPreference(
+      userId,
+      NotificationChannel.IN_APP,
+      NotificationEventType.SYSTEM,
+    );
+    return fallback?.batchingEnabled ?? true;
   }
 
   private async shouldNotify(

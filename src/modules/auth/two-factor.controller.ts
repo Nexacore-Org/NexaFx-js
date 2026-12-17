@@ -19,7 +19,7 @@ import { VerifyTwoFactorDto } from './dto/two-factor.dto';
 
 /** 2FA setup/verification disappears (404) whenever FEATURE_TWO_FA is off. */
 @ApiTags('auth')
-@ApiBearerAuth()
+@ApiBearerAuth('access-token')
 @ApiTooManyRequestsResponse({ description: 'Rate limit exceeded' })
 @Controller('auth/2fa')
 @UseGuards(JwtAuthGuard)

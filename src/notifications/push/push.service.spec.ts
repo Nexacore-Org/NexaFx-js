@@ -22,7 +22,7 @@ describe('PushNotificationService', () => {
   });
 
   beforeEach(() => {
-    tokenRepo = { findOne: jest.fn(), find: jest.fn().mockResolvedValue([]), create: jest.fn(), save: jest.fn(), delete: jest.fn() } as any;
+    tokenRepo = { findOne: jest.fn(), find: jest.fn().mockResolvedValue([]), create: jest.fn(), save: jest.fn(), delete: jest.fn(), update: jest.fn() } as any;
     config = { get: jest.fn().mockReturnValue('server-key') } as any;
     http = { post: jest.fn() } as any;
     service = new PushNotificationService(tokenRepo as any, config as any, http as any);
@@ -88,19 +88,33 @@ describe('PushNotificationService', () => {
   });
 
   describe('sendToUser()', () => {
-    it('sends FCM push to all registered Android tokens', async () => {
+    it('sends through the Android provider for Android tokens', async () => {
+      const fcm = {
+        supports: (platform: DevicePlatform) =>
+          platform === DevicePlatform.ANDROID,
+        isConfigured: () => true,
+        send: jest.fn(),
+      };
       const token = makeToken({ platform: DevicePlatform.ANDROID });
       tokenRepo.find.mockResolvedValue([token]);
       tokenRepo.save.mockResolvedValue(token);
-      http.post.mockReturnValue(of({ data: {} }) as any);
-
-      await service.sendToUser('user-1', { title: 'Hello', body: 'World' });
-
-      expect(http.post).toHaveBeenCalledWith(
-        'https://fcm.googleapis.com/fcm/send',
-        expect.objectContaining({ to: 'tok-abc' }),
-        expect.any(Object),
+      const withProvider = new PushNotificationService(
+        tokenRepo as any,
+        {} as any,
+        http as any,
+        undefined,
+        fcm as any,
       );
+
+      await withProvider.sendToUser('user-1', {
+        title: 'Hello',
+        body: 'World',
+      });
+
+      expect(fcm.send).toHaveBeenCalledWith('tok-abc', {
+        title: 'Hello',
+        body: 'World',
+      });
     });
 
     it('removes stale token when FCM responds with NotRegistered error', async () => {

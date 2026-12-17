@@ -1,3 +1,4 @@
+import { DomainEvent } from '../common/events/domain-events';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
@@ -173,7 +174,7 @@ export class ActivityFeedService {
     });
   }
 
-  @OnEvent('kyc.submitted')
+  @OnEvent(DomainEvent.KYC_SUBMITTED)
   async handleKycSubmitted(payload: {
     userId: string;
     documentType?: string;
@@ -187,7 +188,7 @@ export class ActivityFeedService {
     });
   }
 
-  @OnEvent('auth.login')
+  @OnEvent(DomainEvent.AUTH_LOGIN)
   async handleLogin(payload: {
     userId: string;
     ipAddress?: string;
@@ -201,7 +202,7 @@ export class ActivityFeedService {
     });
   }
 
-  @OnEvent('user.profile_updated')
+  @OnEvent(DomainEvent.PROFILE_UPDATED)
   async handleProfileUpdated(payload: {
     userId: string;
     fields?: string[];

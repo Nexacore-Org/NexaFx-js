@@ -1,33 +1,14 @@
-import { MigrationInterface, QueryRunner } from 'typeorm';
+import { MigrationInterface } from 'typeorm';
 
+/**
+ * Intentionally empty. AddRateAlertLifecycle1760100000000 runs first and
+ * already creates this table, so the statements here never took effect. The
+ * class stays because some databases have it recorded as applied.
+ */
 export class CreateRateAlerts1760100000002 implements MigrationInterface {
   name = 'CreateRateAlerts1760100000002';
 
-  public async up(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(`
-      CREATE TABLE IF NOT EXISTS "rate_alerts" (
-        "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-        "userId" uuid NOT NULL,
-        "currencyPair" varchar(255) NOT NULL,
-        "targetRate" decimal(18,8) NOT NULL,
-        "direction" varchar(10) NOT NULL,
-        "triggered" boolean NOT NULL DEFAULT false,
-        "createdAt" TIMESTAMP NOT NULL DEFAULT now()
-      )
-    `);
-    await queryRunner.query(
-      `CREATE INDEX IF NOT EXISTS "IDX_rate_alerts_user" ON "rate_alerts" ("userId")`,
-    );
-    await queryRunner.query(
-      `CREATE INDEX IF NOT EXISTS "IDX_rate_alerts_currency_pair" ON "rate_alerts" ("currencyPair")`,
-    );
-  }
+  public async up(): Promise<void> {}
 
-  public async down(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(`DROP INDEX IF EXISTS "IDX_rate_alerts_user"`);
-    await queryRunner.query(
-      `DROP INDEX IF EXISTS "IDX_rate_alerts_currency_pair"`,
-    );
-    await queryRunner.query(`DROP TABLE IF EXISTS "rate_alerts"`);
-  }
+  public async down(): Promise<void> {}
 }

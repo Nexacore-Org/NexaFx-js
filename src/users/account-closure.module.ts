@@ -12,13 +12,18 @@ import { User } from './user.entity';
 import { UserDataExportService } from './user-data-export.service';
 import { SharedJwtModule } from '../common/jwt/jwt.module';
 import { MailModule } from '../mail/mail.module';
-
-@Module({
-  imports: [TypeOrmModule.forFeature([User]), WalletsModule, TokensModule, AuditModule, SharedJwtModule, MailModule],
 import { UsersModule } from './users.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([User]), WalletsModule, TokensModule, AuditModule, UsersModule],
+  imports: [
+    TypeOrmModule.forFeature([User]),
+    WalletsModule,
+    TokensModule,
+    AuditModule,
+    SharedJwtModule,
+    MailModule,
+    UsersModule,
+  ],
   controllers: [AccountClosureController],
   providers: [UserDataExportService, AccountClosureService, AccountClosureMailer, AccountClosurePurgeJob, PasswordService],
   exports: [AccountClosureService],

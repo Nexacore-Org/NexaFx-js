@@ -9,7 +9,7 @@ describe('HealthController', () => {
     service = {
       check: jest.fn().mockResolvedValue({ status: 'healthy', stellar: 'connected' }),
     } as any;
-    controller = new HealthController(service);
+    controller = new HealthController(service, {} as any);
   });
 
   it('should delegate health check to service', async () => {

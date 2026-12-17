@@ -12,7 +12,7 @@ import { Repository } from 'typeorm';
 import { Transaction } from '../../transactions/transaction.entity';
 import { MailService } from '../../mail/mail.service';
 import { ExportStorageService } from './export-storage.service';
-import { csvEscape } from './csv.util';
+import { toCsvRow } from '../../common/csv/csv.util';
 import { ExportTransactionsJobData } from '../dto/export-transactions.dto';
 
 const BATCH_SIZE = 1000;
@@ -84,6 +84,7 @@ export class AdminExportsProcessor {
   ): Promise<{ downloadUrl: string; expiresAt: Date }> {
     const { fromDate, toDate, status, currency, requestedByEmail } = filter;
     await this.write(out, CSV_HEADER + '\n');
+    out.write(CSV_HEADER + '\r\n');
 
     // Snapshot the upper bound so rows inserted during a long export cannot
     // shift or extend the result, then page with a keyset on (createdAt, id):
@@ -115,6 +116,8 @@ export class AdminExportsProcessor {
         await this.write(
           out,
           [
+        out.write(
+          toCsvRow([
             tx.id,
             tx.senderId,
             tx.receiverId,
@@ -124,10 +127,8 @@ export class AdminExportsProcessor {
             tx.status,
             tx.reference,
             tx.receiptNumber,
-            tx.createdAt.toISOString(),
-          ]
-            .map(csvEscape)
-            .join(',') + '\n',
+            tx.createdAt,
+          ]) + '\r\n',
         );
       }
 

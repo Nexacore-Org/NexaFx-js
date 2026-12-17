@@ -6,6 +6,7 @@ import {
   IsOptional,
   IsPositive,
   IsString,
+  IsUUID,
   Max,
   Min,
 } from 'class-validator';
@@ -13,8 +14,7 @@ import { IsStellarAddress } from '../../common/validators/is-stellar-address.dec
 
 export class CreateTransferDto {
   @ApiProperty({ description: 'User id of the transfer recipient' })
-  @IsString()
-  @IsNotEmpty()
+  @IsUUID()
   receiverId: string;
 
   @ApiProperty({ minimum: 0.00000001, maximum: 999999999.99999999 })

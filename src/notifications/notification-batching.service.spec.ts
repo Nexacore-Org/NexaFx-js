@@ -35,3 +35,31 @@ describe('NotificationBatchingService notifications opt-outs', () => {
     );
   });
 });
+
+describe('NotificationBatchingService batching preference', () => {
+  it('honours the flag of the event being dispatched', async () => {
+    const preferences = {
+      shouldNotify: jest.fn().mockResolvedValue(true),
+      getPreference: jest.fn().mockResolvedValue({ batchingEnabled: false }),
+    };
+    const push = { sendToUser: jest.fn() };
+    const service = new NotificationBatchingService(
+      { get: jest.fn().mockReturnValue('true') } as unknown as ConfigService,
+      {} as any,
+      push as any,
+      preferences as unknown as NotificationPreferencesService,
+    );
+
+    await service.dispatch('u1', NotificationEventType.TRANSACTION, {
+      title: 't',
+      body: 'b',
+    });
+
+    expect(preferences.getPreference).toHaveBeenCalledWith(
+      'u1',
+      NotificationChannel.PUSH,
+      NotificationEventType.TRANSACTION,
+    );
+    expect(push.sendToUser).toHaveBeenCalledTimes(1);
+  });
+});

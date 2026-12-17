@@ -1,3 +1,4 @@
+import { resolvePeriod } from '../common/date/date-range';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Between, LessThanOrEqual, MoreThanOrEqual, FindOptionsWhere } from 'typeorm';
@@ -85,25 +86,12 @@ export class SpendingService {
   async getSummary(userId: string, query: QuerySpendingSummaryDto) {
     const { period = 'month', startDate: rawStart, endDate: rawEnd } = query;
 
-    let start: Date;
-    let end: Date;
-
-    if (rawStart && rawEnd) {
-      start = new Date(rawStart);
-      end = new Date(rawEnd);
-    } else {
-      end = new Date();
-      start = new Date();
-      if (period === 'week') {
-        start.setDate(start.getDate() - 7);
-      } else if (period === 'month') {
-        start.setMonth(start.getMonth() - 1);
-      } else if (period === 'year') {
-        start.setFullYear(start.getFullYear() - 1);
-      }
-    }
-
-    assertOrdered(start, end);
+    const bounded = Boolean(rawStart && rawEnd);
+    const { startDate: start, endDate: end } = resolvePeriod(
+      period,
+      new Date(),
+      bounded ? { startStr: rawStart, endStr: rawEnd } : {},
+    );
 
     // Aggregated in the database so memory does not grow with the number of entries.
     const rows = await this.entryRepo

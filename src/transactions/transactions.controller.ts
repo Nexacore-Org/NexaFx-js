@@ -67,14 +67,6 @@ export class TransactionsController {
   // @IdempotentRoute() makes the Idempotency-Key header mandatory, which also covers
   // API-key callers (an automated client that retries must not double-send).
   @IdempotentRoute()
-  transfer(@Body() dto: any, @CurrentUser('sub') userId: string) {
-    const dtoWithSender = { ...(dto as any), senderId: userId };
-    return this.txService.transfer(dtoWithSender);
-  // Idempotent() + IdempotencyGuard make the Idempotency-Key header mandatory, which also
-  // covers API-key callers (an automated client that retries must not double-send).
-  @Idempotent()
-  @UseGuards(IdempotencyGuard)
-  @UseInterceptors(IdempotencyInterceptor)
   transfer(@Body() dto: CreateTransferDto, @CurrentUser('sub') userId: string) {
     // Rebuild the service input from validated fields: client-supplied
     // senderId/ipAddress/userAgent can never replace the JWT-derived identity.
