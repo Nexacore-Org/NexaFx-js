@@ -1,5 +1,5 @@
 import { ApiKeyAllowed, ApiKeyScope } from '../modules/api-keys/api-key-scopes';
-import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiCreatedResponse,
@@ -100,5 +100,15 @@ export class WalletsController {
     @Body() body: UpdateWalletCustomizationDto,
   ) {
     return this.walletsService.updateCustomization(userId, currency, body.label, body.color);
+  }
+
+  @Patch('me/:currency/primary')
+  @ApiOperation({ summary: 'Mark a wallet as the primary currency for the account' })
+  @ApiOkResponse({ description: 'Primary wallet updated successfully' })
+  setPrimary(
+    @CurrentUser('sub') userId: string,
+    @Param('currency') currency: string,
+  ) {
+    return this.walletsService.setPrimary(userId, currency);
   }
 }

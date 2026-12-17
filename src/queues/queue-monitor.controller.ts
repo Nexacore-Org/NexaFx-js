@@ -31,6 +31,48 @@ import { CleanFailedDto } from './dto/clean-failed.dto';
 
 @ApiTags('queues')
 @ApiBearerAuth()
+import { QUEUE_NAMES, QueueName } from './queue.constants';
+
+const DEFAULT_FAILED_PAGE_SIZE = 50;
+const MAX_FAILED_PAGE_SIZE = 200;
+
+const SENSITIVE_DATA_KEYS = new Set([
+  'resetUrl',
+  'reseturl',
+  'resetToken',
+  'resettoken',
+  'token',
+  'rawToken',
+  'rawtoken',
+  'html',
+  'text',
+  'secret',
+  'password',
+  'authorization',
+]);
+
+function positiveInt(value: string | undefined, fallback: number, max: number): number {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 1) return fallback;
+  return Math.min(parsed, max);
+}
+
+function redactJobData(data: unknown): unknown {
+  if (data === null || typeof data !== 'object') return data;
+  if (Array.isArray(data)) return data.map((item) => redactJobData(item));
+  const redacted: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
+    if (SENSITIVE_DATA_KEYS.has(key.toLowerCase())) {
+      redacted[key] = '[REDACTED]';
+    } else {
+      redacted[key] = redactJobData(value);
+    }
+  }
+  return redacted;
+}
+
+@ApiTags('queue monitor')
+@ApiBearerAuth('access-token')
 @Controller('queues')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(Role.ADMIN)
@@ -103,6 +145,26 @@ export class QueueMonitorController {
     const start = (Number(page) - 1) * Number(limit);
     const end = start + Number(limit) - 1;
     return queue.getFailed(start, end);
+    const pageNumber = positiveInt(page, 1, Number.MAX_SAFE_INTEGER);
+    const pageSize = positiveInt(limit, DEFAULT_FAILED_PAGE_SIZE, MAX_FAILED_PAGE_SIZE);
+    const start = (pageNumber - 1) * pageSize;
+    const [jobs, total] = await Promise.all([
+      queue.getFailed(start, start + pageSize - 1),
+      queue.getFailedCount(),
+    ]);
+    return {
+      items: jobs.map((job) => ({
+        id: job.id,
+        name: job.name,
+        failedReason: job.failedReason,
+        timestamp: job.timestamp,
+        attemptsMade: job.attemptsMade,
+        data: redactJobData(job.data),
+      })),
+      total,
+      page: pageNumber,
+      limit: pageSize,
+    };
   }
 
   @Post(':name/retry/:jobId')

@@ -1,45 +1,47 @@
-import { ApiTags } from '@nestjs/swagger';
-import {
-  Controller,
-  Get,
-  Post,
-  Body,
-  Req,
-  UseGuards,
-  HttpCode,
-  HttpStatus,
-} from '@nestjs/common';
-import {
-  PortfolioService,
-  RebalancingRequest,
-} from './portfolio.service';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { Body, Controller, Get, Post, UseGuards, Request } from '@nestjs/common';
+import { IsArray, IsNumber, IsOptional, IsString, ValidateNested, ArrayMinSize, Min } from 'class-validator';
+import { Type } from 'class-transformer';
+import { PortfolioService } from './portfolio.service';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 
-interface AuthenticatedRequest {
-  user?: {
-    sub?: string;
-  };
+export class RebalanceTargetDto {
+  @IsString()
+  asset: string;
+
+  @IsNumber()
+  @Min(0)
+  targetWeight: number;
 }
 
-@ApiTags('portfolio')
+export class RebalanceRequestDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => RebalanceTargetDto)
+  targets: RebalanceTargetDto[];
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  threshold?: number;
+}
+
 @Controller('portfolio')
-@UseGuards(JwtAuthGuard)
 export class PortfolioController {
   constructor(private readonly portfolioService: PortfolioService) {}
 
-  @Post('rebalance')
-  rebalance(
-    @Body() dto: Omit<RebalancingRequest, 'userId'>,
-    @Req() request: AuthenticatedRequest,
-  ) {
-    return this.portfolioService.computeRebalancing({
-      ...dto,
-      userId: request.user?.sub ?? '',
-    });
+  @UseGuards(JwtAuthGuard)
+  @Get('rebalance')
+  async getRebalance(@Request() req) {
+    return this.portfolioService.getHistory(req.user.id);
   }
 
-  @Get('rebalance')
-  getHistory(@Req() request: AuthenticatedRequest) {
-    return this.portfolioService.getHistory(request.user?.sub ?? '');
+  @UseGuards(JwtAuthGuard)
+  @Post('rebalance')
+  async rebalance(@Request() req, @Body() body: RebalanceRequestDto) {
+    return this.portfolioService.rebalance({
+      ...body,
+      userId: req.user.id,
+    });
   }
 }
