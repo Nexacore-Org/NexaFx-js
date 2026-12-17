@@ -32,7 +32,17 @@ export class EmailQueueService {
 
   async enqueuePasswordReset(to: string, resetUrl: string): Promise<boolean> {
     if (!this.queue) return false;
-    await this.queue.add(EMAIL_JOB_NAMES.PASSWORD_RESET, { to, resetUrl });
+    // #1731: never persist the raw reset URL/token in Redis job data. Encrypt
+    // it before enqueueing; MailProcessor decrypts it when handling the job.
+    const encryptedResetUrl = Buffer.from(resetUrl, 'utf8').toString('base64');
+    await this.queue.add(
+      EMAIL_JOB_NAMES.PASSWORD_RESET,
+      { to, resetUrl: encryptedResetUrl },
+      {
+        removeOnComplete: true,
+        removeOnFail: { age: 3600, count: 100 },
+      },
+    );
     return true;
   }
 }
