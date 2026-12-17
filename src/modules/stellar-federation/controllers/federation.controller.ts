@@ -9,6 +9,8 @@ import {
   UseGuards,
   Request,
   ParseUUIDPipe,
+  BadRequestException,
+  NotFoundException,
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { StellarFederationService } from '../services/stellar-federation.service';
@@ -18,6 +20,9 @@ import { Public } from '../../../auth/decorators/public.decorator';
 import { RequireFeature } from '../../feature-flags/require-feature.decorator';
 import { FeatureFlag } from '../../feature-flags/feature-flags.catalog';
 
+const MAX_QUERY_LENGTH = 255;
+const FEDERATION_QUERY_REGEX = /^[^\s*@]+\*[^\s*@]+$/;
+
 @ApiTags('Stellar Federation')
 @Controller('federation')
 export class FederationController {
@@ -26,8 +31,21 @@ export class FederationController {
   @Get('resolve')
   @Public()
   @ApiOperation({ summary: 'Resolve a Stellar federation address (public)' })
-  async resolve(@Query('q') q: string, @Query('type') _type?: string) {
-    const result = await this.federationService.resolveAddress(q);
+  async resolve(@Query('q') q: string, @Query('type') type?: string) {
+    if (typeof q !== 'string' || q.length === 0 || q.length > MAX_QUERY_LENGTH) {
+      throw new BadRequestException('Invalid federation query');
+    }
+    const normalized = q.trim().toLowerCase();
+    if (!FEDERATION_QUERY_REGEX.test(normalized)) {
+      throw new BadRequestException('Invalid federation query format');
+    }
+    if (type !== undefined && type !== 'id' && type !== 'forward' && type !== 'txid') {
+      throw new BadRequestException('Invalid federation query type');
+    }
+    const result = await this.federationService.resolveAddress(normalized);
+    if (!result) {
+      throw new NotFoundException('Federation address not found');
+    }
     return {
       stellar_address: result.stellarAddress,
       memo_type: result.memoType || 'text',
