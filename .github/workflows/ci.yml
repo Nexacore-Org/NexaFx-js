@@ -39,6 +39,9 @@ jobs:
         run: npm run check:controller-prefixes
       - name: Check .env.example covers the env schema
         run: npm run check:env-example
+      - name: Check source files parse
+        run: npm run check:syntax
+
       - name: Check AppModule imports resolve
         run: npm run check:app-module-imports
 

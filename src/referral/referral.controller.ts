@@ -65,13 +65,19 @@ export class ReferralController {
   // back-office operations rather than something a referrer may trigger.
   @UseGuards(JwtAuthGuard, AdminRoleGuard)
   @Post(':id/qualify')
-  qualify(@Param('id', ParseUUIDPipe) id: string) {
-    return this.referralService.qualifyReferral(id);
+  qualify(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.referralService.qualifyReferral(id, req.user?.sub);
   }
 
   @UseGuards(JwtAuthGuard, AdminRoleGuard)
   @Post(':id/reward')
-  reward(@Param('id', ParseUUIDPipe) id: string) {
-    return this.referralService.rewardReferral(id);
+  reward(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.referralService.rewardReferral(id, req.user?.sub);
   }
 }

@@ -1,6 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
 import { HttpService } from '@nestjs/axios';
 import { DeviceToken, DevicePlatform } from '../device-token.entity';
@@ -81,6 +81,14 @@ export class PushNotificationService {
     await this.tokenRepo.delete(userId ? { token, userId } : { token });
   }
 
+  async listTokenIds(userId: string): Promise<string[]> {
+    const tokens = await this.tokenRepo.find({
+      where: { userId },
+      select: { id: true },
+    });
+    return tokens.map((token) => token.id);
+  }
+
   /**
    * Delivers to every registered device, at most MAX_PARALLEL_SENDS at a time.
    * Results are returned per device; retryable (5xx/429) failures are also
@@ -89,6 +97,8 @@ export class PushNotificationService {
   async sendToUser(
     userId: string,
     payload: PushPayload,
+    /** Restrict delivery to these devices, e.g. when retrying a failed one. */
+    tokenIds?: string[],
   ): Promise<PushDeliveryResult[]> {
     if (this.flags && !this.flags.isEnabled(FeatureFlag.PUSH_NOTIFICATIONS)) {
       this.logger.warn(
@@ -97,13 +107,30 @@ export class PushNotificationService {
       return [];
     }
 
-    const tokens = await this.tokenRepo.find({ where: { userId } });
+    const tokens = await this.tokenRepo.find({
+      where: tokenIds ? { userId, id: In(tokenIds) } : { userId },
+    });
     if (tokens.length === 0) return [];
 
     const results: PushDeliveryResult[] = [];
+    const delivered: string[] = [];
     for (let i = 0; i < tokens.length; i += MAX_PARALLEL_SENDS) {
       const batch = tokens.slice(i, i + MAX_PARALLEL_SENDS);
-      results.push(...(await Promise.all(batch.map((dt) => this.deliver(dt, payload)))));
+      const sent = await Promise.all(
+        batch.map((dt) => this.deliver(dt, payload)),
+      );
+      sent.forEach((result, index) => {
+        if (result.success) delivered.push(batch[index]!.id);
+      });
+      results.push(...sent);
+    }
+
+    if (delivered.length > 0) {
+      // One write for the whole send instead of one per device.
+      await this.tokenRepo.update(
+        { id: In(delivered) },
+        { lastUsedAt: new Date() },
+      );
     }
 
     const retryable = results.filter((result) => result.retryable);
@@ -141,8 +168,6 @@ export class PushNotificationService {
 
     try {
       await provider.send(dt.token, payload);
-      dt.lastUsedAt = new Date();
-      await this.tokenRepo.save(dt);
       return { token: dt.token, platform: dt.platform, success: true };
     } catch (error) {
       const failure = error instanceof PushSendError ? error : normalizePushError(error);

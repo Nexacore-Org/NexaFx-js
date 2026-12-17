@@ -281,6 +281,21 @@ export const envSchema = z.object({
     .transform(Number)
     .pipe(z.number().int().nonnegative())
     .default(() => 30),
+  ACTIVITY_FEED_RETENTION_DAYS: z
+    .string()
+    .transform(Number)
+    .pipe(z.number().int().nonnegative())
+    .default(() => 365),
+  SCHEDULED_REPORT_RUN_RETENTION_DAYS: z
+    .string()
+    .transform(Number)
+    .pipe(z.number().int().nonnegative())
+    .default(() => 90),
+  RATE_ALERT_HISTORY_RETENTION_DAYS: z
+    .string()
+    .transform(Number)
+    .pipe(z.number().int().nonnegative())
+    .default(() => 365),
   TERMS_CURRENT_VERSION: z.string().min(1).default('1.0'),
   BLOCKED_COUNTRIES: z.string().optional().default(''),
   // ============================================

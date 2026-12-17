@@ -177,11 +177,19 @@ export class ScheduledReportsService {
         });
         await this.delivery.deliver(report, generated);
         run.deliveredAt = new Date();
-        await this.runRepo.save(run);
 
+        // Advance the schedule first: once the email is out, a failure to
+        // record the run must not make the next tick send it again.
         report.lastRunAt = now;
         report.nextRunAt = this.computeNextRun(report.frequency, now);
         await this.reportRepo.save(report);
+        try {
+          await this.runRepo.save(run);
+        } catch (runError) {
+          this.logger.error(
+            `Delivered scheduled report ${report.id} but could not record the run: ${(runError as Error).message}`,
+          );
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         this.logger.error(`Scheduled report ${report.id} failed: ${message}`);
@@ -207,8 +215,35 @@ export class ScheduledReportsService {
           this.config.get<number>('scheduledReports.backoffMs') ??
           DEFAULT_BACKOFF_MS;
         report.nextRunAt = new Date(now.getTime() + backoffMs);
+        await this.deactivateIfAlwaysFailing(report);
         await this.reportRepo.save(report);
       }
+    }
+  }
+
+  /** Stops failure rows piling up for a report that can never succeed. */
+  private async deactivateIfAlwaysFailing(
+    report: ScheduledReport,
+  ): Promise<void> {
+    const max =
+      this.config.get<number>('scheduledReports.maxConsecutiveFailures') ?? 10;
+    if (!(max > 0)) return;
+    try {
+      const recent = await this.runRepo.find({
+        where: { reportId: report.id },
+        order: { createdAt: 'DESC' },
+        take: max,
+      });
+      const allFailed =
+        recent.length >= max &&
+        recent.every((run) => run.status === ScheduledReportRunStatus.FAILED);
+      if (!allFailed) return;
+      report.isActive = false;
+      await this.delivery.notifyDeactivated(report, max);
+    } catch (error) {
+      this.logger.error(
+        `Failure cap check for scheduled report ${report.id} failed: ${(error as Error).message}`,
+      );
     }
   }
 
@@ -238,7 +273,7 @@ export class ScheduledReportsService {
     if (frequency === ReportFrequency.WEEKLY) {
       start.setDate(start.getDate() - 7);
     } else if (frequency === ReportFrequency.MONTHLY) {
-      start.setMonth(start.getMonth() - 1);
+      return this.addMonths(now, -1);
     } else {
       start.setDate(start.getDate() - 1);
     }
@@ -255,9 +290,22 @@ export class ScheduledReportsService {
         next.setDate(next.getDate() + 7);
         break;
       case ReportFrequency.MONTHLY:
-        next.setMonth(next.getMonth() + 1);
-        break;
+        return this.addMonths(from, 1);
     }
     return next;
+  }
+
+  /** `setMonth` rolls 31 January over into March; clamp to the month's end. */
+  private addMonths(from: Date, months: number): Date {
+    const result = new Date(from);
+    result.setDate(1);
+    result.setMonth(result.getMonth() + months);
+    const lastDay = new Date(
+      result.getFullYear(),
+      result.getMonth() + 1,
+      0,
+    ).getDate();
+    result.setDate(Math.min(from.getDate(), lastDay));
+    return result;
   }
 }

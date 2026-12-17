@@ -45,7 +45,10 @@ export class SupportTicketEntity {
   assignedTo?: string;
 
   @Column({ type: 'timestamp', nullable: true })
-  resolvedAt?: Date;
+  resolvedAt?: Date | null;
+
+  @Column({ type: 'timestamp', nullable: true })
+  closedAt?: Date | null;
 
   @CreateDateColumn()
   createdAt: Date;

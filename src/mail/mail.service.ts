@@ -177,6 +177,23 @@ export class MailService implements OnModuleInit {
     });
   }
 
+  /** Tells the owner their account was locked after repeated failed logins. */
+  async sendAccountLockedEmail(payload: {
+    to: string;
+    lockoutMinutes: number;
+    failedAttempts: number;
+  }): Promise<void> {
+    const text =
+      `Your NexaFx account was locked for ${payload.lockoutMinutes} minutes after ` +
+      `${payload.failedAttempts} failed sign-in attempts. If this was not you, reset your password.`;
+    await this.sendRaw({
+      to: payload.to,
+      subject: 'Your NexaFx account was locked',
+      html: `<p>${text}</p>`,
+      text,
+    });
+  }
+
   /** Backwards-compatible alias; new callers should use sendRaw. */
   async send(payload: RawEmail): Promise<void> {
     return this.sendRaw(payload);

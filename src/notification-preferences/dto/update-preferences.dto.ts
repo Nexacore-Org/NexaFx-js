@@ -1,4 +1,5 @@
 import { Type } from 'class-transformer';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   ArrayMaxSize,
   ArrayNotEmpty,
@@ -7,6 +8,7 @@ import {
   IsEnum,
   IsOptional,
   Validate,
+  ValidateIf,
   ValidateNested,
   ValidatorConstraint,
   ValidatorConstraintInterface,
@@ -35,15 +37,24 @@ class UniquePreferencePairs implements ValidatorConstraintInterface {
 }
 
 export class UpdatePreferenceDto {
+  @ApiProperty({ enum: NotificationChannel })
   @IsEnum(NotificationChannel)
   channel: NotificationChannel;
 
+  @ApiProperty({ enum: NotificationEventType })
   @IsEnum(NotificationEventType)
   eventType: NotificationEventType;
 
+  /** Required unless `batchingEnabled` is sent. */
+  @ApiPropertyOptional()
+  @ValidateIf(
+    (o: UpdatePreferenceDto) =>
+      o.isEnabled !== undefined || o.batchingEnabled === undefined,
+  )
   @IsBoolean()
-  isEnabled: boolean;
+  isEnabled?: boolean;
 
+  @ApiPropertyOptional()
   @IsOptional()
   @IsBoolean()
   batchingEnabled?: boolean;

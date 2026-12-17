@@ -4,6 +4,7 @@ export const SupportTicketEvents = {
   CREATED: 'support-ticket.created',
   ASSIGNED: 'support-ticket.assigned',
   STATUS_CHANGED: 'support-ticket.status-changed',
+  MESSAGE_ADDED: 'support-ticket.message-added',
 } as const;
 
 export const LegacySupportTicketEvents = {
@@ -30,4 +31,12 @@ export interface SupportTicketStatusChangedEvent {
   from: string;
   to: string;
   actorId?: string;
+}
+
+export interface SupportTicketMessageAddedEvent {
+  ticketId: string;
+  userId: string;
+  assignedTo?: string;
+  senderId: string;
+  senderRole: 'staff' | 'customer';
 }

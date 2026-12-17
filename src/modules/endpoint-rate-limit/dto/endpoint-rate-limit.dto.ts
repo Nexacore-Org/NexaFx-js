@@ -1,43 +1,95 @@
-import { IsString, IsNumber, IsBoolean, IsOptional, IsIn } from 'class-validator';
+import {
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+
+export const MAX_REQUESTS_LIMIT = 100_000;
+export const MIN_WINDOW_MS = 1000;
+export const MAX_WINDOW_MS = 86_400_000;
+const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 
 export class CreateEndpointRateLimitDto {
+  @ApiProperty({ example: '/api/v1/auth/login' })
   @IsString()
-  endpoint: string;
+  @Matches(/^\//, { message: 'endpoint must start with /' })
+  @MaxLength(255)
+  endpoint!: string;
 
+  @ApiProperty({ enum: METHODS })
   @IsString()
-  @IsIn(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])
-  method: string;
+  @IsIn(METHODS)
+  method!: string;
 
-  @IsNumber()
-  maxRequests: number;
+  @ApiProperty({ minimum: 1, maximum: MAX_REQUESTS_LIMIT })
+  @IsInt()
+  @Min(1)
+  @Max(MAX_REQUESTS_LIMIT)
+  maxRequests!: number;
 
-  @IsNumber()
-  windowMs: number;
+  @ApiProperty({ minimum: MIN_WINDOW_MS, maximum: MAX_WINDOW_MS })
+  @IsInt()
+  @Min(MIN_WINDOW_MS)
+  @Max(MAX_WINDOW_MS)
+  windowMs!: number;
 
+  @ApiPropertyOptional()
   @IsBoolean()
   @IsOptional()
   isActive?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Let requests through when Redis is unavailable',
+  })
+  @IsBoolean()
+  @IsOptional()
+  failOpen?: boolean;
 }
 
 export class UpdateEndpointRateLimitDto {
-  @IsString()
+  @ApiPropertyOptional({ example: '/api/v1/auth/login' })
   @IsOptional()
+  @IsString()
+  @Matches(/^\//, { message: 'endpoint must start with /' })
+  @MaxLength(255)
   endpoint?: string;
 
-  @IsString()
+  @ApiPropertyOptional({ enum: METHODS })
   @IsOptional()
-  @IsIn(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])
+  @IsString()
+  @IsIn(METHODS)
   method?: string;
 
-  @IsNumber()
+  @ApiPropertyOptional({ minimum: 1, maximum: MAX_REQUESTS_LIMIT })
   @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(MAX_REQUESTS_LIMIT)
   maxRequests?: number;
 
-  @IsNumber()
+  @ApiPropertyOptional({ minimum: MIN_WINDOW_MS, maximum: MAX_WINDOW_MS })
   @IsOptional()
+  @IsInt()
+  @Min(MIN_WINDOW_MS)
+  @Max(MAX_WINDOW_MS)
   windowMs?: number;
 
+  @ApiPropertyOptional()
   @IsBoolean()
   @IsOptional()
   isActive?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Let requests through when Redis is unavailable',
+  })
+  @IsBoolean()
+  @IsOptional()
+  failOpen?: boolean;
 }

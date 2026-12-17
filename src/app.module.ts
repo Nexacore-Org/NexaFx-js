@@ -13,6 +13,8 @@ import { ConfigService } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { buildRedisOptions } from './config/redis.config';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { HttpThrottlerGuard } from './common/guards/http-throttler.guard';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { redisStore } from 'cache-manager-redis-store';
 import { LoggerModule } from 'nestjs-pino';
@@ -90,6 +92,7 @@ import { ActivityFeedModule } from './activity-feed/activity-feed.module';
 import { NotificationPreferencesModule } from './notification-preferences/notification-preferences.module';
 import { NotificationsModule as ConsolidatedNotificationsModule } from './notifications/notifications.module';
 import { ReferralModule } from './referral/referral.module';
+import { RetentionModule } from './retention/retention.module';
 import { FeeRevenueModule } from './reports/fee-revenue.module';
 import { AmlModule } from './aml/aml.module';
 import { SupportTicketsModule } from './modules/support-tickets/support-tickets.module';
@@ -270,6 +273,7 @@ async function createCacheOptions(configService: ConfigService<Configuration>) {
     NotificationPreferencesModule,
     ConsolidatedNotificationsModule,
     ReferralModule,
+    RetentionModule,
     FeeRevenueModule,
     AmlModule,
     AdminModule,
@@ -289,7 +293,7 @@ async function createCacheOptions(configService: ConfigService<Configuration>) {
     // Throttler must run first so failed-auth floods are rate limited (issue #1558).
     {
       provide: APP_GUARD,
-      useClass: ThrottlerGuard,
+      useClass: HttpThrottlerGuard,
     },
     {
       provide: APP_GUARD,
@@ -299,11 +303,11 @@ async function createCacheOptions(configService: ConfigService<Configuration>) {
     // role checks (issue #1537). RolesGuard and TokenVersionGuard had dropped out of this list.
     {
       provide: APP_GUARD,
-      useClass: TokenVersionGuard,
+      useClass: JwtAuthGuard,
     },
     {
       provide: APP_GUARD,
-      useClass: JwtAuthGuard,
+      useClass: TokenVersionGuard,
     },
     {
       provide: APP_GUARD,
