@@ -1,4 +1,11 @@
 import {
+  ApiBearerAuth,
+  ApiCreatedResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
+import {
   Body,
   Controller,
   Delete,
@@ -17,17 +24,23 @@ import { CreateRateAlertDto } from './dto/create-rate-alert.dto';
 import { ListRateAlertsDto } from './dto/list-rate-alerts.dto';
 import { RateAlertsService } from './rate-alerts.service';
 
+@ApiTags('rate alerts')
+@ApiBearerAuth('access-token')
 @Controller('rate-alerts')
 @UseGuards(JwtAuthGuard)
 export class RateAlertsController {
   constructor(private readonly rateAlertsService: RateAlertsService) {}
 
+  @ApiOperation({ summary: 'Create' })
+  @ApiCreatedResponse({ description: 'Success' })
   @Post()
   @HttpCode(HttpStatus.CREATED)
   create(@CurrentUser('sub') userId: string, @Body() dto: CreateRateAlertDto) {
     return this.rateAlertsService.create(userId, dto);
   }
 
+  @ApiOperation({ summary: 'Find all' })
+  @ApiOkResponse({ description: 'Success' })
   @Get()
   findAll(@CurrentUser('sub') userId: string, @Query() dto: ListRateAlertsDto) {
     return this.rateAlertsService.findByUser(
@@ -37,6 +50,8 @@ export class RateAlertsController {
     );
   }
 
+  @ApiOperation({ summary: 'Deactivate' })
+  @ApiOkResponse({ description: 'Success' })
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   deactivate(

@@ -8,7 +8,7 @@ import { IdempotentRoute } from '../../idempotency/idempotency.decorator';
 
 /** The acting user always comes from the authenticated principal, never from the body. */
 @ApiTags('escrow')
-@ApiBearerAuth()
+@ApiBearerAuth('access-token')
 @Controller('escrow')
 export class EscrowController {
   constructor(private readonly escrow: EscrowService) {}

@@ -1,3 +1,4 @@
+import { DomainEvent } from '../common/events/domain-events';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -133,17 +134,17 @@ export class AdminAlertService {
     }
   }
 
-  @OnEvent('admin.alert.high-value-transaction')
+  @OnEvent(DomainEvent.ADMIN_HIGH_VALUE)
   async handleHighValueTransaction(payload: AdminAlertPayload): Promise<void> {
     await this.sendAlert(payload);
   }
 
-  @OnEvent('admin.alert.aml-flag')
+  @OnEvent(DomainEvent.ADMIN_AML_FLAG)
   async handleAmlFlag(payload: AdminAlertPayload): Promise<void> {
     await this.sendAlert(payload);
   }
 
-  @OnEvent('admin.alert.kyc-failed')
+  @OnEvent(DomainEvent.ADMIN_KYC_FAILED)
   async handleKycFailed(payload: AdminAlertPayload): Promise<void> {
     await this.sendAlert(payload);
   }

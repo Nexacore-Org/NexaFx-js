@@ -12,7 +12,7 @@ import { JwtService } from '@nestjs/jwt';
 import { AccountStatusService, USER_ACCESS_CHANGED_EVENT } from '../auth/account-status.service';
 import { JwtPayload } from '../auth/jwt-payload';
 import { TokenType } from '../auth/token-types';
-import { wsCorsOptions } from '../config/ws-cors';
+import { wsAllowRequest, wsCorsOptions } from '../config/ws-cors';
 import {
   ACCOUNT_FROZEN_EVENT,
   AccountFreezeService,
@@ -35,7 +35,11 @@ interface TransactionStatusEvent {
 
 const room = (userId: string) => `user:${userId}`;
 
-@WebSocketGateway({ namespace: '/transactions', cors: wsCorsOptions })
+@WebSocketGateway({
+  namespace: '/transactions',
+  cors: wsCorsOptions,
+  allowRequest: wsAllowRequest,
+})
 @Injectable()
 export class TransactionsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()

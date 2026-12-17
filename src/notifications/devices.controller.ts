@@ -1,4 +1,11 @@
 import {
+  ApiBearerAuth,
+  ApiCreatedResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
+import {
   Controller,
   Post,
   Delete,
@@ -25,10 +32,14 @@ interface AuthenticatedRequest {
 
 @UseGuards(JwtAuthGuard)
 @RequireFeature(FeatureFlag.PUSH_NOTIFICATIONS)
+@ApiTags('devices')
+@ApiBearerAuth('access-token')
 @Controller('devices')
 export class DevicesController {
   constructor(private readonly pushService: PushNotificationService) {}
 
+  @ApiOperation({ summary: 'Register' })
+  @ApiCreatedResponse({ description: 'Success' })
   @Post('register')
   @HttpCode(HttpStatus.CREATED)
   register(@Req() req: AuthenticatedRequest, @Body() dto: RegisterDeviceDto) {
@@ -40,6 +51,8 @@ export class DevicesController {
     );
   }
 
+  @ApiOperation({ summary: 'Deregister' })
+  @ApiOkResponse({ description: 'Success' })
   @Delete(':token')
   @HttpCode(HttpStatus.NO_CONTENT)
   async deregister(

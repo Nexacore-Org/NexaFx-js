@@ -1,3 +1,4 @@
+import { DomainEvent } from '../common/events/domain-events';
 import {
   Injectable,
   NotFoundException,
@@ -187,6 +188,15 @@ export class KycService {
       reviewedBy: saved.reviewedBy,
       reviewedAt: saved.reviewedAt,
     });
+    if (saved.status === KycDocumentStatus.REJECTED) {
+      this.events.emit(DomainEvent.ADMIN_KYC_FAILED, {
+        type: 'kyc-failed',
+        severity: 'medium',
+        title: 'KYC rejected',
+        message: `KYC document ${saved.id} was rejected`,
+        metadata: { userId: saved.userId },
+      });
+    }
     return saved;
   }
 

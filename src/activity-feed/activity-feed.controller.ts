@@ -1,4 +1,10 @@
 import {
+  ApiBearerAuth,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
+import {
   Controller,
   Get,
   Patch,
@@ -22,10 +28,14 @@ interface AuthenticatedRequest {
 }
 
 @UseGuards(JwtAuthGuard)
+@ApiTags('activity feed')
+@ApiBearerAuth('access-token')
 @Controller('activity-feed')
 export class ActivityFeedController {
   constructor(private readonly activityFeedService: ActivityFeedService) {}
 
+  @ApiOperation({ summary: 'Find all' })
+  @ApiOkResponse({ description: 'Success' })
   @Get()
   findAll(
     @Req() req: AuthenticatedRequest,
@@ -41,6 +51,8 @@ export class ActivityFeedController {
     });
   }
 
+  @ApiOperation({ summary: 'Mark as read' })
+  @ApiOkResponse({ description: 'Success' })
   @Patch(':id/read')
   @HttpCode(HttpStatus.OK)
   markAsRead(
@@ -51,6 +63,8 @@ export class ActivityFeedController {
     return this.activityFeedService.markAsRead(userId, id);
   }
 
+  @ApiOperation({ summary: 'Mark all as read' })
+  @ApiOkResponse({ description: 'Success' })
   @Patch('read-all')
   @HttpCode(HttpStatus.OK)
   async markAllAsRead(@Req() req: AuthenticatedRequest) {

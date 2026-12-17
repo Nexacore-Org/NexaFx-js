@@ -1,3 +1,4 @@
+import { buildSwaggerConfig } from './bootstrap/swagger-config';
 // Tracing must be initialised before any other imports so that auto-instrumentation
 // can patch modules (http, typeorm, etc.) before they are first required.
 import './tracing';
@@ -30,6 +31,69 @@ async function bootstrap() {
   }
 
   configureApp(app, configService);
+  const limits = configService.get('limits', { infer: true });
+  const jsonLimit = limits?.json ?? 10 * 1024 * 1024;
+  const urlencodedLimit = limits?.urlencoded ?? 10 * 1024 * 1024;
+  const allowedOrigins = parseAllowedOrigins(process.env.ALLOWED_ORIGINS);
+
+  app.use(express.json({ limit: jsonLimit }));
+  app.use(express.urlencoded({ limit: urlencodedLimit, extended: true }));
+
+  // Compress responses >1 KB; honours Accept-Encoding (gzip / deflate / br).
+  // Streaming responses (no Content-Length) are skipped automatically.
+  app.use(
+    compression({
+      threshold: 1024,
+      filter: (req, res) => {
+        // Skip server-sent event / chunked export streams
+        if (res.getHeader('Content-Type') === 'text/event-stream') {
+          return false;
+        }
+        return compression.filter(req, res);
+      },
+    }),
+  );
+
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          scriptSrc: ["'self'"],
+          imgSrc: ["'self'", 'data:', 'https:'],
+        },
+      },
+    }),
+  );
+
+  // Deny by default in production; never reflect arbitrary origins (issue #1540).
+  app.enableCors(buildCorsOptions(allowedOrigins, process.env.NODE_ENV));
+
+  // Every controller relies on this single global prefix; no @Controller() may
+  // repeat it (enforced by `npm run check:controller-prefixes`).
+  app.setGlobalPrefix(GLOBAL_PREFIX);
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    }),
+  );
+  app.useGlobalFilters(new GlobalExceptionFilter());
+  app.enableShutdownHooks();
+
+  const appConfig = configService.get('app', { infer: true });
+  const nodeEnv = appConfig?.nodeEnv;
+  const swaggerEnabled = appConfig?.swaggerEnabled;
+  if (nodeEnv !== 'production' || swaggerEnabled) {
+    const swaggerConfig = buildSwaggerConfig();
+
+    const document = SwaggerModule.createDocument(app, swaggerConfig);
+    SwaggerModule.setup('api/docs', app, document, {
+      swaggerOptions: { persistAuthorization: true },
+    });
+  }
 
   await app.listen(port);
 }

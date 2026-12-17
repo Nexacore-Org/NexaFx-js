@@ -1,3 +1,10 @@
+import {
+  ApiBearerAuth,
+  ApiCreatedResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import { ListScreeningsQueryDto } from './dto/list-screenings-query.dto';
 import {
   Controller,
@@ -28,12 +35,16 @@ interface AuthenticatedRequest {
   };
 }
 
+@ApiTags('aml')
+@ApiBearerAuth('access-token')
 @Controller()
 export class AmlController {
   constructor(private readonly screeningService: AmlScreeningService) {}
 
   @Roles(Role.ADMIN, Role.COMPLIANCE)
   @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Screen user' })
+  @ApiCreatedResponse({ description: 'Success' })
   @Post('aml/screen/user')
   @HttpCode(HttpStatus.CREATED)
   screenUser(@Body() input: ScreenUserDto) {
@@ -42,6 +53,8 @@ export class AmlController {
 
   @Roles(Role.ADMIN, Role.COMPLIANCE)
   @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Screen transaction' })
+  @ApiCreatedResponse({ description: 'Success' })
   @Post('aml/screen/transaction')
   @HttpCode(HttpStatus.CREATED)
   screenTransaction(@Body() input: ScreenTransactionDto) {
@@ -50,6 +63,8 @@ export class AmlController {
 
   @Roles(Role.ADMIN, Role.COMPLIANCE)
   @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Find all' })
+  @ApiOkResponse({ description: 'Success' })
   @Get('admin/aml')
   findAll(@Query() query: ListScreeningsQueryDto) {
     const { userId, riskLevel, page, limit } = query;
@@ -58,6 +73,8 @@ export class AmlController {
 
   @Roles(Role.ADMIN, Role.COMPLIANCE)
   @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Find by id' })
+  @ApiOkResponse({ description: 'Success' })
   @Get('admin/aml/:id')
   findById(@Param('id', ParseUUIDPipe) id: string) {
     return this.screeningService.findById(id);
@@ -65,6 +82,8 @@ export class AmlController {
 
   @Roles(Role.ADMIN, Role.COMPLIANCE)
   @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Review' })
+  @ApiOkResponse({ description: 'Success' })
   @Patch('admin/aml/:id/review')
   @HttpCode(HttpStatus.OK)
   review(

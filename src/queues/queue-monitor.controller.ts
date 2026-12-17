@@ -1,4 +1,11 @@
 import {
+  ApiBearerAuth,
+  ApiCreatedResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
+import {
   Controller,
   Delete,
   Get,
@@ -25,6 +32,8 @@ function positiveInt(value: string | undefined, fallback: number, max: number): 
   return Math.min(parsed, max);
 }
 
+@ApiTags('queue monitor')
+@ApiBearerAuth('access-token')
 @Controller('queues')
 @UseGuards(JwtAuthGuard)
 @Roles(Role.ADMIN)
@@ -64,6 +73,8 @@ export class QueueMonitorController {
     return queue;
   }
 
+  @ApiOperation({ summary: 'Get all' })
+  @ApiOkResponse({ description: 'Success' })
   @Get()
   async getAll() {
     const stats: Record<string, object> = {};
@@ -80,6 +91,8 @@ export class QueueMonitorController {
     return stats;
   }
 
+  @ApiOperation({ summary: 'Get failed' })
+  @ApiOkResponse({ description: 'Success' })
   @Get(':name/failed')
   async getFailed(
     @Param('name') name: string,
@@ -109,6 +122,8 @@ export class QueueMonitorController {
     };
   }
 
+  @ApiOperation({ summary: 'Retry failed' })
+  @ApiCreatedResponse({ description: 'Success' })
   @Post(':name/retry/:jobId')
   async retryFailed(
     @Param('name') name: string,
@@ -122,6 +137,8 @@ export class QueueMonitorController {
     return { id: job.id, retried: true };
   }
 
+  @ApiOperation({ summary: 'Clean failed' })
+  @ApiOkResponse({ description: 'Success' })
   @Delete(':name/failed')
   async cleanFailed(
     @Param('name') name: string,

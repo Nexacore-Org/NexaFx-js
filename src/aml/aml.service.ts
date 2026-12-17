@@ -1,3 +1,4 @@
+import { DomainEvent } from '../common/events/domain-events';
 import {
   Injectable,
   BadRequestException,
@@ -140,6 +141,15 @@ export class AmlService {
     });
     const saved = await this.alertRepo.save(alert);
     this.events.emit('aml.alert.created', saved);
+    if (riskScore >= 50) {
+      this.events.emit(DomainEvent.ADMIN_AML_FLAG, {
+        type: 'aml-flag',
+        severity: 'high',
+        title: 'AML alert raised',
+        message: `Rule ${ruleTriggered} fired with score ${riskScore}`,
+        metadata: { userId, alertId: saved.id },
+      });
+    }
     return saved;
   }
 

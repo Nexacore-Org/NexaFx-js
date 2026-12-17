@@ -15,3 +15,19 @@ export const wsCorsOptions = {
     else cb(null, !origin);
   },
 };
+
+/**
+ * CORS headers do not stop a WebSocket upgrade, so the handshake is refused
+ * here too. Clients without an Origin header (not browsers) are unaffected.
+ */
+export function wsAllowRequest(
+  req: { headers: { origin?: string } },
+  cb: (err: string | null | undefined, success: boolean) => void,
+): void {
+  const origin = req.headers.origin;
+  if (!origin) return cb(null, true);
+  wsCorsOptions.origin(origin, (error, allow) => {
+    const ok = !error && allow === true;
+    cb(ok ? null : 'Origin not allowed', ok);
+  });
+}

@@ -1,7 +1,8 @@
+import { buildSwaggerConfig, GLOBAL_PREFIX } from './swagger-config';
 import { ClassSerializerInterceptor, INestApplication, ValidationPipe } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import * as express from 'express';
 import * as compression from 'compression';
@@ -9,7 +10,7 @@ import { GlobalExceptionFilter } from '../common/filters/global-exception.filter
 import { Configuration } from '../config/configuration';
 import { buildCorsOptions, parseAllowedOrigins } from '../config/cors';
 
-export const GLOBAL_PREFIX = 'api/v1';
+export { GLOBAL_PREFIX };
 
 /** TRUST_PROXY=false (default) | <hops> | <comma-separated CIDRs/names>. */
 export function parseTrustProxy(value: string | undefined): boolean | number | string {
@@ -87,14 +88,7 @@ export function configureApp(
   const nodeEnv = appConfig?.nodeEnv;
   const swaggerEnabled = appConfig?.swaggerEnabled;
   if (nodeEnv !== 'production' || swaggerEnabled) {
-    const swaggerConfig = new DocumentBuilder()
-      .setTitle('NexaFx API')
-      .setDescription('NexaFx financial platform REST API')
-      .setVersion('1.0')
-      .addBearerAuth()
-      // Documented paths are relative to the global prefix.
-      .addServer(`/${GLOBAL_PREFIX}`)
-      .build();
+    const swaggerConfig = buildSwaggerConfig();
 
     const document = SwaggerModule.createDocument(app, swaggerConfig);
     SwaggerModule.setup('api/docs', app, document, {

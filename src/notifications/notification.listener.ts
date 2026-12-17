@@ -147,6 +147,108 @@ export class NotificationListener {
     );
   }
 
+  @OnEvent('transactions.failed')
+  async onTransactionFailed(event: any): Promise<void> {
+    await this.notify(
+      event.senderId,
+      NotificationEventType.TRANSACTION,
+      'Transfer Failed',
+      `Your ${event.amount} ${event.currency} transfer could not be completed.`,
+    );
+  }
+
+  @OnEvent('transactions.cancelled')
+  async onTransactionCancelled(event: any): Promise<void> {
+    await this.notify(
+      event.senderId,
+      NotificationEventType.TRANSACTION,
+      'Transaction Cancelled',
+      'Your transaction was cancelled.',
+    );
+  }
+
+  @OnEvent('dispute.resolved')
+  async onDisputeResolved(event: any): Promise<void> {
+    await this.notify(
+      event.userId,
+      NotificationEventType.SYSTEM,
+      'Dispute Resolved',
+      'Your dispute has been resolved.',
+    );
+  }
+
+  @OnEvent('dispute.rejected')
+  async onDisputeRejected(event: any): Promise<void> {
+    await this.notify(
+      event.userId,
+      NotificationEventType.SYSTEM,
+      'Dispute Rejected',
+      'Your dispute was rejected.',
+    );
+  }
+
+  @OnEvent('dispute.escalated')
+  async onDisputeEscalated(event: any): Promise<void> {
+    await this.notify(
+      event.userId,
+      NotificationEventType.SYSTEM,
+      'Dispute Escalated',
+      'Your dispute has been escalated.',
+    );
+  }
+
+  @OnEvent('account.frozen')
+  async onAccountFrozen(event: any): Promise<void> {
+    await this.notify(
+      event.userId,
+      NotificationEventType.SECURITY,
+      'Account Frozen',
+      'Outgoing payments on your account are on hold. Contact support.',
+    );
+  }
+
+  @OnEvent('account.unfrozen')
+  async onAccountUnfrozen(event: any): Promise<void> {
+    await this.notify(
+      event.userId,
+      NotificationEventType.SECURITY,
+      'Account Restored',
+      'The hold on your account has been lifted.',
+    );
+  }
+
+  @OnEvent('kyc.tier.changed')
+  async onKycTierChanged(event: any): Promise<void> {
+    await this.notify(
+      event.userId,
+      NotificationEventType.KYC,
+      'Verification Tier Update',
+      event.decision === 'approved'
+        ? `You are now on tier ${event.newTier}.`
+        : 'Your tier upgrade request was declined.',
+    );
+  }
+
+  @OnEvent('bulk-payment.completed')
+  async onBulkPaymentCompleted(event: any): Promise<void> {
+    await this.notify(
+      event.userId,
+      NotificationEventType.TRANSACTION,
+      'Bulk Payment Finished',
+      `${event.successCount} payment(s) succeeded, ${event.failCount} failed.`,
+    );
+  }
+
+  private async notify(
+    userId: string | undefined,
+    type: NotificationEventType,
+    title: string,
+    body: string,
+  ): Promise<void> {
+    if (!userId) return;
+    await this.batchingService.dispatch(userId, type, { title, body });
+  }
+
   private async dispatchSided(
     event: TransactionSidedEvent,
     title: string,
