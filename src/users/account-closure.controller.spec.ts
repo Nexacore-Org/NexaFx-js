@@ -1,20 +1,26 @@
 import { AccountClosureController } from './account-closure.controller';
 
-describe('AccountClosureController.exportData', () => {
-  const controller = new AccountClosureController({} as any);
+describe('AccountClosureController data export', () => {
+  const dataExport = {
+    request: jest.fn().mockResolvedValue({ exportId: 'e1' }),
+    resolve: jest.fn().mockReturnValue('/tmp/e1.json'),
+  };
+  const controller = new AccountClosureController({} as any, dataExport as any);
 
-  it('derives the export target from the authenticated user', () => {
-    const result = controller.exportData({ user: { sub: 'authuser-123' } });
-    expect(result.exportId).toContain('authus');
+  it('requests an export for the authenticated user', async () => {
+    await controller.requestExport('user-1');
+    expect(dataExport.request).toHaveBeenCalledWith('user-1');
   });
 
-  it('does not accept a client-supplied x-user-id header', () => {
-    // The handler signature only takes the request; the header is never read.
-    expect(controller.exportData.length).toBe(1);
-    const result = controller.exportData({
-      user: { sub: 'authuser-123' },
-      headers: { 'x-user-id': 'victim-999' },
-    } as any);
-    expect(result.exportId).not.toContain('victim');
+  it('resolves the download with the user id, export id and token', () => {
+    const res = { download: jest.fn() };
+    controller.download('user-1', 'e1', 'tok', res as any);
+    expect(dataExport.resolve).toHaveBeenCalledWith('user-1', 'e1', 'tok');
+    expect(res.download).toHaveBeenCalledWith('/tmp/e1.json', 'nexafx-data-export-e1.json');
+  });
+
+  it('throttles export requests', () => {
+    const keys = Reflect.getMetadataKeys(AccountClosureController.prototype.requestExport);
+    expect(keys.some((key) => String(key).startsWith('THROTTLER:'))).toBe(true);
   });
 });
