@@ -1,3 +1,4 @@
+import { CsvValue, toCsvRow } from '../common/csv/csv.util';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -45,33 +46,9 @@ export function mapAuditRow(row: Record<string, unknown>): Record<string, unknow
   };
 }
 
-/**
- * RFC-4180 quoting plus formula-injection protection for spreadsheet tools.
- */
-export function escapeCsvCell(value: unknown): string {
-  if (value === null || value === undefined) return '';
-
-  let text: string;
-  if (value instanceof Date) {
-    text = value.toISOString();
-  } else if (typeof value === 'object') {
-    text = JSON.stringify(value);
-  } else {
-    text = String(value);
-  }
-
-  if (/^[=+\-@]/.test(text)) {
-    text = `'${text}`;
-  }
-  if (/[",\r\n]/.test(text)) {
-    text = `"${text.replace(/"/g, '""')}"`;
-  }
-  return text;
-}
-
 export function auditRowToCsv(row: Record<string, unknown>): string {
   const mapped = mapAuditRow(row);
-  return AUDIT_CSV_COLUMNS.map((column) => escapeCsvCell(mapped[column])).join(',');
+  return toCsvRow(AUDIT_CSV_COLUMNS.map((column) => mapped[column] as CsvValue));
 }
 
 export function auditCsvHeader(): string {
@@ -177,12 +154,12 @@ export class AuditExportService {
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="audit-export.csv"');
-    res.write(`${auditCsvHeader()}\n`);
+    res.write(`${auditCsvHeader()}\r\n`);
 
     const csvTransform = new Transform({
       objectMode: true,
       transform(row: Record<string, unknown>, _encoding, callback) {
-        callback(null, `${auditRowToCsv(row)}\n`);
+        callback(null, `${auditRowToCsv(row)}\r\n`);
       },
     });
     csvTransform.on('error', (err) => res.destroy(err));

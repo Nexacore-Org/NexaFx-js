@@ -167,7 +167,7 @@ export class WalletsService {
     if (!StrKey.isValidEd25519PublicKey(coldStorageAddress)) {
       throw new BadRequestException('coldStorageAddress is not a valid Stellar Ed25519 public key');
     }
-    if (typeof threshold !== 'number' || !Number.isFinite(threshold) || threshold < 0) {
+    if (!Number.isFinite(threshold) || threshold < 0) {
       throw new BadRequestException('threshold must be a non-negative finite number');
     }
     const config = { threshold, coldStorageAddress };
@@ -229,10 +229,10 @@ export class WalletsService {
 
   async updateCustomization(accountId: string, currency: string, label?: string, color?: string): Promise<WalletBalance> {
     const normalizedCurrency = this.validateCurrency(currency);
-    if (label !== undefined && (typeof label !== 'string' || label.length > 100)) {
+    if (label !== undefined && label.length > 100) {
       throw new BadRequestException('label must be a string of at most 100 characters');
     }
-    if (color !== undefined && (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color))) {
+    if (color !== undefined && !/^#[0-9a-f]{6}$/i.test(color)) {
       throw new BadRequestException('color must be a hex color like #aabbcc');
     }
     const wallet = await this.walletRepository.findOne({ where: { accountId, currency: normalizedCurrency } });
