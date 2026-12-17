@@ -7,12 +7,14 @@ import {
 } from 'typeorm';
 
 @Entity('rate_alerts')
-@Index(['userId'])
-@Index(['currencyPair'])
-@Index(['userId', 'isActive'])
-@Index(['currencyPair', 'triggered', 'isActive'])
 @Index('IDX_rate_alerts_user', ['userId'])
 @Index('IDX_rate_alerts_currency_pair', ['currencyPair'])
+@Index('IDX_rate_alerts_user_active', ['userId', 'isActive'])
+@Index('IDX_rate_alerts_pair_triggered_active', [
+  'currencyPair',
+  'triggered',
+  'isActive',
+])
 export class RateAlertEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -20,7 +22,7 @@ export class RateAlertEntity {
   @Column({ type: 'uuid' })
   userId: string;
 
-  @Column()
+  @Column({ length: 20 })
   currencyPair: string;
 
   @Column({ type: 'decimal', precision: 18, scale: 8 })

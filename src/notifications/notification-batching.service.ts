@@ -96,7 +96,10 @@ export class NotificationBatchingService {
       return;
     }
 
-    const batchingEnabled = await this.isUserBatchingEnabled(userId);
+    const batchingEnabled = await this.isUserBatchingEnabled(
+      userId,
+      eventType,
+    );
     if (!batchingEnabled) {
       await this.deliverSingle(userId, eventType, payload);
       return;
@@ -245,16 +248,23 @@ export class NotificationBatchingService {
     return result;
   }
 
-  private async isUserBatchingEnabled(userId: string): Promise<boolean> {
-    const pref = await this.prefRepo.findOne({
-      where: {
-        userId,
-        channel: NotificationChannel.IN_APP,
-        eventType: NotificationEventType.SYSTEM,
-      },
-    });
-    if (pref && !pref.batchingEnabled) return false;
-    return true;
+  /** The pair being dispatched wins; (in_app, system) is the account default. */
+  private async isUserBatchingEnabled(
+    userId: string,
+    eventType: NotificationEventType,
+  ): Promise<boolean> {
+    const own = await this.preferencesService.getPreference(
+      userId,
+      NotificationChannel.PUSH,
+      eventType,
+    );
+    if (own) return own.batchingEnabled;
+    const fallback = await this.preferencesService.getPreference(
+      userId,
+      NotificationChannel.IN_APP,
+      NotificationEventType.SYSTEM,
+    );
+    return fallback?.batchingEnabled ?? true;
   }
 
   private async shouldNotify(

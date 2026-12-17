@@ -73,13 +73,18 @@ describe('NotificationPreferencesService', () => {
         channel: NotificationChannel.EMAIL,
         eventType: NotificationEventType.TRANSACTION,
         isEnabled: false,
-        batchingEnabled: true,
       }),
       { conflictPaths: ['userId', 'channel', 'eventType'] },
     );
     expect(findOne).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it('leaves batchingEnabled alone on a partial update', async () => {
+    const { service, writes } = build();
+    await service.updatePreference('user-1', preference);
+    expect(writes[0]).not.toHaveProperty('batchingEnabled');
   });
 
   it('upserts a batch atomically inside one transaction', async () => {

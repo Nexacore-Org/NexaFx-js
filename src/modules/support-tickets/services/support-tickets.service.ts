@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -21,6 +22,7 @@ import {
   SupportTicketAssignedEvent,
   SupportTicketCreatedEvent,
   SupportTicketEvents,
+  SupportTicketMessageAddedEvent,
   SupportTicketStatusChangedEvent,
 } from '../support-ticket.events';
 import { UsersService } from '../../../users/users.service';
@@ -147,6 +149,14 @@ export class SupportTicketsService {
     return ticket;
   }
 
+  async findOneForStaff(id: string): Promise<SupportTicketEntity> {
+    const ticket = await this.ticketRepo.findOne({ where: { id } });
+    if (!ticket) {
+      throw new NotFoundException('Support ticket not found');
+    }
+    return ticket;
+  }
+
   async assign(
     id: string,
     assignedTo: string,
@@ -176,12 +186,7 @@ export class SupportTicketsService {
     const from = ticket.status;
     if (status) {
       this.assertTransition(ticket.status, status);
-      ticket.status = status;
-      ticket.resolvedAt =
-        status === TicketStatus.RESOLVED ? new Date() : ticket.resolvedAt;
-      if (status === TicketStatus.OPEN || status === TicketStatus.IN_PROGRESS) {
-        ticket.resolvedAt = undefined;
-      }
+      this.applyStatus(ticket, status);
     } else if (ticket.status === TicketStatus.OPEN) {
       ticket.status = TicketStatus.IN_PROGRESS;
     }
@@ -213,12 +218,7 @@ export class SupportTicketsService {
     }
     const from = ticket.status;
     this.assertTransition(from, status);
-    ticket.status = status;
-    ticket.resolvedAt =
-      status === TicketStatus.RESOLVED ? new Date() : ticket.resolvedAt;
-    if (status === TicketStatus.OPEN || status === TicketStatus.IN_PROGRESS) {
-      ticket.resolvedAt = undefined;
-    }
+    this.applyStatus(ticket, status);
     const saved = await this.ticketRepo.save(ticket);
     this.emitStatusChanged(id, ticket.userId, from, status, actorId);
     return saved;
@@ -232,15 +232,18 @@ export class SupportTicketsService {
     if (ticket.status !== TicketStatus.CLOSED) {
       throw new BadRequestException('Only closed tickets can be reopened');
     }
-    const anchor = ticket.resolvedAt ?? ticket.updatedAt ?? ticket.createdAt;
+    const anchor =
+      ticket.closedAt ??
+      ticket.resolvedAt ??
+      ticket.updatedAt ??
+      ticket.createdAt;
     const deadline = Date.now() - REOPEN_WINDOW_DAYS * 24 * 60 * 60 * 1000;
     if (!anchor || new Date(anchor).getTime() < deadline) {
       throw new BadRequestException(
         `Closed tickets can only be reopened within ${REOPEN_WINDOW_DAYS} days`,
       );
     }
-    ticket.status = TicketStatus.OPEN;
-    ticket.resolvedAt = undefined;
+    this.applyStatus(ticket, TicketStatus.OPEN);
     const saved = await this.ticketRepo.save(ticket);
     this.emitStatusChanged(
       id,
@@ -264,7 +267,7 @@ export class SupportTicketsService {
     if (ticket.status !== TicketStatus.CLOSED) {
       const from = ticket.status;
       this.assertTransition(ticket.status, TicketStatus.CLOSED);
-      ticket.status = TicketStatus.CLOSED;
+      this.applyStatus(ticket, TicketStatus.CLOSED);
       await this.ticketRepo.save(ticket);
       this.emitStatusChanged(
         id,
@@ -275,6 +278,19 @@ export class SupportTicketsService {
       );
     }
     return ticket;
+  }
+
+  /** TypeORM skips `undefined` on save, so clearing needs an explicit null. */
+  private applyStatus(ticket: SupportTicketEntity, status: TicketStatus): void {
+    ticket.status = status;
+    if (status === TicketStatus.RESOLVED) {
+      ticket.resolvedAt = new Date();
+    } else if (status === TicketStatus.CLOSED) {
+      ticket.closedAt = new Date();
+    } else {
+      ticket.resolvedAt = null;
+      ticket.closedAt = null;
+    }
   }
 
   private assertTransition(from: TicketStatus, to: TicketStatus): void {
@@ -306,12 +322,13 @@ export class SupportTicketsService {
   private async assertTicketAccess(
     ticketId: string,
     userId: string,
+    isStaff = false,
   ): Promise<SupportTicketEntity> {
     const ticket = await this.ticketRepo.findOne({ where: { id: ticketId } });
     if (!ticket) {
       throw new NotFoundException('Support ticket not found');
     }
-    if (ticket.userId !== userId && ticket.assignedTo !== userId) {
+    if (!isStaff && ticket.userId !== userId && ticket.assignedTo !== userId) {
       throw new ForbiddenException('Access denied');
     }
     return ticket;
@@ -321,8 +338,13 @@ export class SupportTicketsService {
     ticketId: string,
     senderId: string,
     message: string,
+    options: { asStaff?: boolean } = {},
   ): Promise<TicketMessageEntity> {
-    await this.assertTicketAccess(ticketId, senderId);
+    const ticket = await this.assertTicketAccess(
+      ticketId,
+      senderId,
+      options.asStaff,
+    );
 
     const body = typeof message === 'string' ? message.trim() : '';
     if (!body || body.length > MAX_TICKET_MESSAGE_LENGTH) {
@@ -330,27 +352,73 @@ export class SupportTicketsService {
         'Message must be between 1 and 5000 characters',
       );
     }
-    const count = await this.messageRepo.count({ where: { ticketId } });
-    if (count >= MAX_MESSAGES_PER_TICKET) {
-      throw new BadRequestException(
-        'This ticket has reached its message limit',
-      );
+    const isStaff = options.asStaff === true || ticket.userId !== senderId;
+
+    // Lock the ticket so concurrent posts cannot pass the cap or a closure.
+    const { saved, from, to } = await this.ticketRepo.manager.transaction(
+      async (manager) => {
+        const tickets = manager.getRepository(SupportTicketEntity);
+        const messages = manager.getRepository(TicketMessageEntity);
+        const locked = await tickets.findOne({
+          where: { id: ticketId },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!locked) {
+          throw new NotFoundException('Support ticket not found');
+        }
+        if (locked.status === TicketStatus.CLOSED) {
+          throw new ConflictException('This ticket is closed');
+        }
+        const count = await messages.count({ where: { ticketId } });
+        if (count >= MAX_MESSAGES_PER_TICKET) {
+          throw new BadRequestException(
+            'This ticket has reached its message limit',
+          );
+        }
+        const row = await messages.save(
+          messages.create({ ticketId, senderId, message: body, isStaff }),
+        );
+
+        const before = locked.status;
+        // A customer reply brings a waiting or resolved ticket back to work.
+        if (
+          !isStaff &&
+          (before === TicketStatus.WAITING_CUSTOMER ||
+            before === TicketStatus.RESOLVED)
+        ) {
+          this.applyStatus(locked, TicketStatus.IN_PROGRESS);
+          await tickets.save(locked);
+        }
+        return { saved: row, from: before, to: locked.status };
+      },
+    );
+
+    const payload: SupportTicketMessageAddedEvent = {
+      ticketId,
+      userId: ticket.userId,
+      assignedTo: ticket.assignedTo,
+      senderId,
+      senderRole: isStaff ? 'staff' : 'customer',
+    };
+    this.events.emit(SupportTicketEvents.MESSAGE_ADDED, payload);
+    if (from !== to) {
+      this.emitStatusChanged(ticketId, ticket.userId, from, to, senderId);
     }
-    const msg = this.messageRepo.create({ ticketId, senderId, message: body });
-    return this.messageRepo.save(msg);
+    return saved;
   }
 
   async getMessages(
     ticketId: string,
     userId: string,
     dto: ListTicketMessagesDto = {},
+    options: { asStaff?: boolean } = {},
   ): Promise<{
     data: TicketMessageEntity[];
     total: number;
     page: number;
     limit: number;
   }> {
-    await this.assertTicketAccess(ticketId, userId);
+    await this.assertTicketAccess(ticketId, userId, options.asStaff);
     const page = dto.page ?? 1;
     const limit = dto.limit ?? 50;
     const [data, total] = await this.messageRepo.findAndCount({

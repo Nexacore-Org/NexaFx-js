@@ -44,6 +44,15 @@ describe('missing table migrations (issues #1592 and #1593)', () => {
     expect(creating[0].source).toContain('implements MigrationInterface');
   });
 
+  it('never creates the same table from two migrations', () => {
+    const tables = migrations.flatMap((migration) =>
+      [...migration.up.matchAll(/CREATE TABLE IF NOT EXISTS "(\w+)"/g)].map(
+        (match) => match[1],
+      ),
+    );
+    expect(tables).toEqual([...new Set(tables)]);
+  });
+
   it('creates referral_rewards before SplitReferralCodes1754100000000', () => {
     const creating = migrations.find((migration) =>
       migration.up.includes('CREATE TABLE IF NOT EXISTS "referral_rewards"'),
@@ -106,8 +115,8 @@ describe('missing table migrations (issues #1592 and #1593)', () => {
         'UQ_notification_preferences_user_channel_event',
       ],
       ['CreateActivityFeedItems', 'IDX_activity_feed_items_user_created'],
-      ['CreateRateAlerts', 'IDX_rate_alerts_user'],
-      ['CreateRateAlertHistory', 'IDX_rate_alert_history_alert'],
+      ['DedupeRateAlertSchema', 'IDX_rate_alerts_user'],
+      ['AddRateAlertLifecycle', 'IDX_rate_alert_history_alert'],
       ['CreateReferralRewards', 'UQ_referral_rewards_referral_recipient'],
       ['CreateScheduledReports', 'IDX_scheduled_reports_user_active'],
       ['CreateTicketMessages', 'idx_ticket_messages_ticket_id'],
