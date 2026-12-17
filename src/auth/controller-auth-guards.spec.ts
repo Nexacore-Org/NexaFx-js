@@ -8,6 +8,7 @@ import { KycController } from '../kyc/kyc.controller';
 import { ReferralController } from '../referral/referral.controller';
 import { DevicesController } from '../notifications/devices.controller';
 import { DocumentsController } from '../documents/documents.controller';
+import { StatementsController } from '../statements/statements.controller';
 import { NotificationPreferencesController } from '../notification-preferences/notification-preferences.controller';
 import { ActivityFeedController } from '../activity-feed/activity-feed.controller';
 
@@ -47,12 +48,12 @@ describe('authentication guards on user-scoped controllers', () => {
     expect(hasJwtGuard(controller)).toBe(true);
   });
 
-  it.each([['downloadStatement'], ['downloadReceipt']])(
-    'DocumentsController.%s requires authentication',
-    (method) => {
-      expect(hasJwtGuard(DocumentsController, method)).toBe(true);
-    },
-  );
+  it.each([
+    ['DocumentsController', DocumentsController, 'downloadReceipt'],
+    ['StatementsController', StatementsController, 'downloadStatement'],
+  ])('%s requires authentication', (_name, controller, method) => {
+    expect(hasJwtGuard(controller, method)).toBe(true);
+  });
 
   it.each([['qualify'], ['reward']])(
     'ReferralController.%s is restricted to admins',
@@ -202,6 +203,7 @@ describe('DocumentsController.downloadReceipt ownership', () => {
       id: 'tx-1',
       senderId: 'other-1',
       receiverId: 'caller-1',
+      status: 'completed',
     };
     const { controller, pdfService } = makeController(found);
     pdfService.generateReceiptPdf.mockResolvedValue(Buffer.from('%PDF-1.7'));

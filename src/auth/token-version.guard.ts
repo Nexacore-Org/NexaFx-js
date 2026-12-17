@@ -5,6 +5,7 @@ import {
   Optional,
   UnauthorizedException,
 } from '@nestjs/common';
+import { getHttpRequest, hasHttpRequest } from '../common/context/http-request';
 import { AuthenticatedUser } from './authenticated-user.interface';
 import { TokenVersionService } from './token-version.service';
 
@@ -18,9 +19,9 @@ export class TokenVersionGuard implements CanActivate {
   constructor(@Optional() private readonly versions?: TokenVersionService) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    if (context.getType() !== 'http' || !this.versions) return true;
+    if (!hasHttpRequest(context) || !this.versions) return true;
 
-    const user = context.switchToHttp().getRequest<{ user?: AuthenticatedUser }>().user;
+    const user = getHttpRequest<{ user?: AuthenticatedUser }>(context).user;
     // Public routes, API-key principals and non-JWT contexts have nothing to compare.
     if (!user?.id || user.authMethod === 'api_key') return true;
 
