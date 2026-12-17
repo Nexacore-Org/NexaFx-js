@@ -25,6 +25,18 @@ export class SpreadService {
     return result;
   }
 
+  /**
+   * Returns the configured spread percentage for a pair, or 0 when the pair
+   * has no persisted spread. Used by FxPricingService so swap pricing and
+   * `/fx/trades` share the same admin-configured spread.
+   */
+  async getSpreadPercent(fromCurrency: string, toCurrency: string): Promise<number> {
+    const pair = await this.pairs.findOne({
+      where: { fromCurrency: fromCurrency.toUpperCase(), toCurrency: toCurrency.toUpperCase() },
+    });
+    return pair ? Number(pair.spreadPercent) : 0;
+  }
+
   async updateSpread(pair: string, spreadPercentage: number, adminUserId: string, reason?: string) {
     const [fromCurrency, toCurrency] = pair.toUpperCase().split('/');
     const existing = await this.pairs.findOne({ where: { fromCurrency, toCurrency } });

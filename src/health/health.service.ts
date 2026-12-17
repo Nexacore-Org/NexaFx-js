@@ -6,6 +6,11 @@ import { firstValueFrom, timeout } from 'rxjs';
 
 const CHECK_TIMEOUT_MS = 2000;
 
+const DEFAULT_HORIZON_URLS: Record<string, string> = {
+  PUBLIC: 'https://horizon.stellar.org',
+  TESTNET: 'https://horizon-testnet.stellar.org',
+};
+
 @Injectable()
 export class HealthService {
   private readonly logger = new Logger(HealthService.name);
@@ -32,11 +37,21 @@ export class HealthService {
     };
   }
 
-  private async checkHorizon(): Promise<void> {
-    const url =
+  private resolveHorizonUrl(): string {
+    const configured =
       this.config?.get<string>('STELLAR_HORIZON_URL') ||
-      process.env.STELLAR_HORIZON_URL ||
-      'https://horizon.stellar.org';
+      process.env.STELLAR_HORIZON_URL;
+    if (configured) return configured;
+
+    const network =
+      this.config?.get<string>('STELLAR_NETWORK') ||
+      process.env.STELLAR_NETWORK ||
+      'PUBLIC';
+    return DEFAULT_HORIZON_URLS[network] || DEFAULT_HORIZON_URLS.PUBLIC;
+  }
+
+  private async checkHorizon(): Promise<void> {
+    const url = this.resolveHorizonUrl();
     await firstValueFrom(
       this.http
         .get(url, { timeout: CHECK_TIMEOUT_MS })
