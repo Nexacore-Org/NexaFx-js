@@ -5,6 +5,7 @@ export interface WalletBalance {
   balance: number;
   label?: string;
   color?: string;
+  isPrimary?: boolean;
   createdAt?: Date;
   updatedAt?: Date;
 }
