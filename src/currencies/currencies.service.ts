@@ -61,17 +61,25 @@ const CURRENCY_METADATA: Record<string, SupportedCurrency> = {
 export class CurrenciesService {
   constructor(private readonly config: ConfigService) {}
 
+  private getConfiguredCurrencies(): string[] {
+    return (
+      this.config.get<string[]>('currencies.supported') ??
+      [...SUPPORTED_CURRENCY_CODES]
+    );
+  }
+
   validateCurrencyActive(code: string): void {
     const normalized = normalizeCurrencyCode(code);
-    if (!isSupportedCurrency(normalized)) {
+    const configured = this.getConfiguredCurrencies().map((c) =>
+      normalizeCurrencyCode(c),
+    );
+    if (!configured.includes(normalized)) {
       throw new BadRequestException(`Currency ${code} is not supported`);
     }
   }
 
   listSupportedCurrencies(): SupportedCurrency[] {
-    const supported =
-      this.config.get<string[]>('currencies.supported') ??
-      [...SUPPORTED_CURRENCY_CODES];
+    const supported = this.getConfiguredCurrencies();
 
     return supported.map((code) => {
       const normalizedCode = normalizeCurrencyCode(code);

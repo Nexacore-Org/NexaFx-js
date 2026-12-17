@@ -17,6 +17,61 @@
  */
 import { buildPostgresConnectionOptions } from './database-options';
 
+export interface CurrencyMetadata {
+  code: string;
+  symbol: string;
+  decimalPlaces: number;
+  flagEmoji: string;
+}
+
+const DEFAULT_CURRENCY_METADATA: Record<
+  string,
+  Omit<CurrencyMetadata, 'code'>
+> = {
+  USD: { symbol: '$', decimalPlaces: 2, flagEmoji: '🇺🇸' },
+  EUR: { symbol: '€', decimalPlaces: 2, flagEmoji: '🇪🇺' },
+  GBP: { symbol: '£', decimalPlaces: 2, flagEmoji: '🇬🇧' },
+  NGN: { symbol: '₦', decimalPlaces: 2, flagEmoji: '🇳🇬' },
+};
+
+/**
+ * Parses CURRENCY_METADATA (e.g. "XLM:*,7,🌟;USD:$,2,🇺🇸") into a map keyed
+ * by uppercase currency code. Falls back to built-in defaults for known codes
+ * and sensible placeholders for env-added currencies.
+ */
+function parseCurrencyMetadata(
+  supportedCurrencies: string[],
+): Record<string, CurrencyMetadata> {
+  const overrides: Record<string, Partial<CurrencyMetadata>> = {};
+  const raw = process.env.CURRENCY_METADATA || '';
+  for (const entry of raw.split(';')) {
+    const trimmed = entry.trim();
+    if (!trimmed) continue;
+    const [codePart, symbolPart, decimalsPart, flagPart] = trimmed.split(':');
+    const code = (codePart || '').trim().toUpperCase();
+    if (!code) continue;
+    const decimalPlaces = parseInt(decimalsPart || '', 10);
+    overrides[code] = {
+      symbol: symbolPart?.trim() || undefined,
+      decimalPlaces: Number.isNaN(decimalPlaces) ? undefined : decimalPlaces,
+      flagEmoji: flagPart?.trim() || undefined,
+    };
+  }
+
+  const metadata: Record<string, CurrencyMetadata> = {};
+  for (const code of supportedCurrencies) {
+    const defaults = DEFAULT_CURRENCY_METADATA[code];
+    const override = overrides[code] || {};
+    metadata[code] = {
+      code,
+      symbol: override.symbol ?? defaults?.symbol ?? code,
+      decimalPlaces: override.decimalPlaces ?? defaults?.decimalPlaces ?? 2,
+      flagEmoji: override.flagEmoji ?? defaults?.flagEmoji ?? '',
+    };
+  }
+  return metadata;
+}
+
 export default () => {
   // WALLET_ENCRYPTION_KEY is required and validated by Zod in env.validation.ts
   const walletKey = process.env.WALLET_ENCRYPTION_KEY!;
@@ -73,6 +128,7 @@ export default () => {
     .split(',')
     .map((currency) => currency.trim().toUpperCase())
     .filter(Boolean);
+  const currencyMetadata = parseCurrencyMetadata(supportedCurrencies);
   const cacheExchangeRateTtlSeconds = parseInt(
     process.env.CACHE_EXCHANGE_RATE_TTL_SECONDS || '60',
     10,
@@ -212,6 +268,7 @@ export default () => {
 
     currencies: {
       supported: supportedCurrencies,
+      metadata: currencyMetadata,
     },
 
     security: {
@@ -257,158 +314,6 @@ export default () => {
       refereeRewardAmount: parseFloat(
         process.env.REFERRAL_REFEREE_REWARD_AMOUNT || '0',
       ),
-      qualifyingAmountUsd: parseFloat(
-        process.env.REFERRAL_QUALIFYING_AMOUNT_USD || '10',
-      ),
-      autoReward: process.env.REFERRAL_AUTO_REWARD === 'true',
-      blockSharedIp: process.env.REFERRAL_BLOCK_SHARED_IP !== 'false',
-    },
+      qualifyingA
 
-    // AML monitoring configuration
-    aml: {
-      structuringThreshold: parseFloat(
-        process.env.AML_STRUCTURING_THRESHOLD || '10000',
-      ),
-      structuringWindowHours: parseInt(
-        process.env.AML_STRUCTURING_WINDOW_HOURS || '24',
-        10,
-      ),
-      structuringMinCount: parseInt(
-        process.env.AML_STRUCTURING_MIN_COUNT || '3',
-        10,
-      ),
-      smurfingWindowHours: parseInt(
-        process.env.AML_SMURFING_WINDOW_HOURS || '1',
-        10,
-      ),
-      smurfingMinWallets: parseInt(
-        process.env.AML_SMURFING_MIN_WALLETS || '3',
-        10,
-      ),
-      smurfingAmountVariancePct: parseFloat(
-        process.env.AML_SMURFING_VARIANCE_PCT || '5',
-      ),
-      velocityBurstWindowHours: parseInt(
-        process.env.AML_VELOCITY_WINDOW_HOURS || '1',
-        10,
-      ),
-      velocityBurstMaxCount: parseInt(
-        process.env.AML_VELOCITY_MAX_COUNT || '10',
-        10,
-      ),
-      riskScoreWeight: parseInt(process.env.AML_RISK_SCORE_WEIGHT || '30', 10),
-      highValueThresholdUsd: parseFloat(
-        process.env.AML_HIGH_VALUE_THRESHOLD_USD || '10000',
-      ),
-      criticalValueThresholdUsd: parseFloat(
-        process.env.AML_CRITICAL_VALUE_THRESHOLD_USD || '50000',
-      ),
-      watchlistPath: process.env.AML_WATCHLIST_PATH || '',
-      blockOnSanctionsMatch:
-        process.env.AML_BLOCK_ON_SANCTIONS_MATCH !== 'false',
-      screeningSimilarityThreshold: parseFloat(
-        process.env.AML_SCREENING_SIMILARITY_THRESHOLD || '0.92',
-      ),
-    },
-    disputes: {
-      autoCloseAfterDays: parseInt(
-        process.env.DISPUTES_AUTO_CLOSE_AFTER_DAYS || '30',
-        10,
-      ),
-    },
-    // FX configuration
-    fx: {
-      reversalWindowMinutes: parseInt(
-        process.env.FX_REVERSAL_WINDOW_MINUTES || '5',
-        10,
-      ),
-      openExchangeRatesApiKey: process.env.OPEN_EXCHANGE_RATES_API_KEY || '',
-      exchangeRateHostApiKey: process.env.EXCHANGE_RATE_HOST_API_KEY || '',
-    },
-
-    // Swap / FX slippage — validated via Zod; never read process.env directly
-    swap: {
-      slippagePercent: parseFloat(process.env.SWAP_SLIPPAGE_PERCENT || '0.005'),
-      previewCacheTtlSeconds: parseInt(
-        process.env.SWAP_PREVIEW_CACHE_TTL_SECONDS || '30',
-        10,
-      ),
-    },
-
-    // Scheduled-jobs configuration
-    scheduledJobs: {
-      pendingTxTimeoutMinutes: parseInt(
-        process.env.PENDING_TX_TIMEOUT_MINUTES || '30',
-        10,
-      ),
-      lockTtlMs: parseInt(
-        process.env.SCHEDULED_JOBS_LOCK_TTL_MS || '300000',
-        10,
-      ),
-      lockHeartbeatMs: parseInt(
-        process.env.SCHEDULED_JOBS_LOCK_HEARTBEAT_MS || '60000',
-        10,
-      ),
-      reconcileBatchSize: parseInt(
-        process.env.RECONCILE_BATCH_SIZE || '100',
-        10,
-      ),
-      reconcileTimeBudgetMs: parseInt(
-        process.env.RECONCILE_TIME_BUDGET_MS || String(4 * 60 * 1000),
-        10,
-      ),
-    },
-
-    rateAlerts: {
-      maxPerUser: parseInt(process.env.RATE_ALERTS_MAX_PER_USER || '20', 10),
-    },
-
-    retention: {
-      activityFeedDays: parseInt(
-        process.env.ACTIVITY_FEED_RETENTION_DAYS || '365',
-        10,
-      ),
-      scheduledReportRunDays: parseInt(
-        process.env.SCHEDULED_REPORT_RUN_RETENTION_DAYS || '90',
-        10,
-      ),
-      rateAlertHistoryDays: parseInt(
-        process.env.RATE_ALERT_HISTORY_RETENTION_DAYS || '365',
-        10,
-      ),
-    },
-
-    scheduledReports: {
-      maxConsecutiveFailures: parseInt(
-        process.env.SCHEDULED_REPORTS_MAX_FAILURES || '10',
-        10,
-      ),
-      maxActivePerUser: parseInt(
-        process.env.SCHEDULED_REPORTS_MAX_ACTIVE_PER_USER || '10',
-        10,
-      ),
-      backoffMs: parseInt(
-        process.env.SCHEDULED_REPORTS_BACKOFF_MS || String(5 * 60 * 1000),
-        10,
-      ),
-    },
-
-    // Auth-specific throttle limit (validated via Zod — must be a positive integer)
-    throttleAuth: {
-      limit: parseInt(process.env.THROTTLE_AUTH_LIMIT || '5', 10),
-    },
-
-    // Stellar hot wallet (required only when Stellar payments are enabled)
-    stellar: {
-      hotWalletSecret: process.env.STELLAR_HOT_WALLET_SECRET ?? null,
-    },
-  };
-};
-
-/**
- * Type definition for the configuration object
- * This provides type safety when accessing config via ConfigService
- */
-export type Configuration = ReturnType<
-  typeof import('./configuration').default
->;
+/* … truncated 4626 chars — edit only what you need near the top … */
