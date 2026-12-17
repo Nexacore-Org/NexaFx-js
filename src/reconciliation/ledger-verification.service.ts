@@ -10,6 +10,7 @@ import { LedgerVerificationResult } from './ledger-verification-result.entity';
 
 const TOLERANCE = new Big('0.01');
 const PAGE_SIZE = 1000;
+const MAX_STORED_DISCREPANCIES = 100;
 
 @Injectable()
 export class LedgerVerificationService {
@@ -81,10 +82,14 @@ export class LedgerVerificationService {
       if (wallets.length < PAGE_SIZE) break;
     }
 
+    const storedDiscrepancies =
+      discrepancies.length > 0
+        ? discrepancies.slice(0, MAX_STORED_DISCREPANCIES)
+        : null;
     const result = this.resultRepo.create({
       totalChecked,
       discrepancyCount: discrepancies.length,
-      discrepancies: discrepancies.length > 0 ? discrepancies : null,
+      discrepancies: storedDiscrepancies,
     });
     const saved = await this.resultRepo.save(result);
 
@@ -94,23 +99,54 @@ export class LedgerVerificationService {
     return saved;
   }
 
+  /**
+   * Derive net balances per account/currency from COMPLETED transactions:
+   * credits (receiver) minus debits (sender). Portable SQL (no ::numeric).
+   */
   private async ledgerTotals(
     accountIds: string[],
   ): Promise<Map<string, string>> {
+    const ids = [...new Set(accountIds)];
     const rows = await this.txRepo
       .createQueryBuilder('tx')
       .select('tx.receiverId', 'accountId')
       .addSelect('tx.currency', 'currency')
       .addSelect('SUM(tx.amount)', 'total')
-      .where('tx.receiverId IN (:...accountIds) AND tx.status = :status', {
-        accountIds: [...new Set(accountIds)],
+      .where('tx.receiverId IN (:...ids) AND tx.status = :status', {
+        ids,
         status: TransactionStatus.COMPLETED,
       })
       .groupBy('tx.receiverId')
       .addGroupBy('tx.currency')
       .getRawMany<{ accountId: string; currency: string; total: string }>();
-    return new Map(
-      rows.map((r) => [`${r.accountId}|${r.currency}`, String(r.total)]),
-    );
+
+    const debits = await this.txRepo
+      .createQueryBuilder('tx')
+      .select('tx.senderId', 'accountId')
+      .addSelect('tx.currency', 'currency')
+      .addSelect('SUM(tx.amount)', 'total')
+      .where('tx.senderId IN (:...ids) AND tx.status = :status', {
+        ids,
+        status: TransactionStatus.COMPLETED,
+      })
+      .groupBy('tx.senderId')
+      .addGroupBy('tx.currency')
+      .getRawMany<{ accountId: string; currency: string; total: string }>();
+
+    const totals = new Map<string, Big>();
+    for (const r of rows) {
+      const key = `${r.accountId}|${r.currency}`;
+      totals.set(key, (totals.get(key) ?? new Big(0)).plus(new Big(String(r.total ?? '0'))));
+    }
+    for (const r of debits) {
+      const key = `${r.accountId}|${r.currency}`;
+      totals.set(key, (totals.get(key) ?? new Big(0)).minus(new Big(String(r.total ?? '0'))));
+    }
+
+    const result = new Map<string, string>();
+    for (const [key, value] of totals) {
+      result.set(key, value.toFixed(8));
+    }
+    return result;
   }
 }

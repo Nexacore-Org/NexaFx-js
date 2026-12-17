@@ -26,10 +26,39 @@ import { QUEUE_NAMES, QueueName } from './queue.constants';
 const DEFAULT_FAILED_PAGE_SIZE = 50;
 const MAX_FAILED_PAGE_SIZE = 200;
 
+const SENSITIVE_DATA_KEYS = new Set([
+  'resetUrl',
+  'reseturl',
+  'resetToken',
+  'resettoken',
+  'token',
+  'rawToken',
+  'rawtoken',
+  'html',
+  'text',
+  'secret',
+  'password',
+  'authorization',
+]);
+
 function positiveInt(value: string | undefined, fallback: number, max: number): number {
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || parsed < 1) return fallback;
   return Math.min(parsed, max);
+}
+
+function redactJobData(data: unknown): unknown {
+  if (data === null || typeof data !== 'object') return data;
+  if (Array.isArray(data)) return data.map((item) => redactJobData(item));
+  const redacted: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
+    if (SENSITIVE_DATA_KEYS.has(key.toLowerCase())) {
+      redacted[key] = '[REDACTED]';
+    } else {
+      redacted[key] = redactJobData(value);
+    }
+  }
+  return redacted;
 }
 
 @ApiTags('queue monitor')
@@ -114,7 +143,7 @@ export class QueueMonitorController {
         failedReason: job.failedReason,
         timestamp: job.timestamp,
         attemptsMade: job.attemptsMade,
-        data: job.data,
+        data: redactJobData(job.data),
       })),
       total,
       page: pageNumber,
