@@ -8,30 +8,28 @@ import {
 } from 'typeorm';
 
 @Entity('federation_addresses')
-@Index('idx_federation_addresses_domain', ['domain'])
-@Index('idx_federation_addresses_stellar_address', ['stellarAddress'])
-@Index('idx_federation_addresses_is_active', ['isActive'])
-export class FederationAddressEntity {
+@Index('UQ_federation_addresses_name_domain_active', ['name', 'domain'], {
+  unique: true,
+  where: '"isActive" = true',
+})
+export class FederationAddress {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ type: 'uuid' })
-  userId: string;
+  @Column({ type: 'varchar', length: 255 })
+  name: string;
 
   @Column({ type: 'varchar', length: 255 })
   domain: string;
 
-  @Column({ type: 'varchar', length: 255, default: '' })
-  name: string;
-
   @Column({ type: 'varchar', length: 255 })
   stellarAddress: string;
 
+  @Column({ type: 'varchar', length: 32, nullable: true })
+  memoType?: string;
+
   @Column({ type: 'varchar', length: 255, nullable: true })
   memo?: string;
-
-  @Column({ type: 'varchar', length: 50, nullable: true })
-  memoType?: string;
 
   @Column({ type: 'boolean', default: true })
   isActive: boolean;

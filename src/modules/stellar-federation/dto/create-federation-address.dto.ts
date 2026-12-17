@@ -1,4 +1,4 @@
-import { IsString, IsUUID, IsOptional, MinLength, Matches } from 'class-validator';
+import { IsString, IsOptional, MinLength, Matches, IsIn } from 'class-validator';
 
 export class CreateFederationAddressDto {
   @IsString()
@@ -10,10 +10,16 @@ export class CreateFederationAddressDto {
 
   @IsString()
   @MinLength(1)
+  @Matches(/^[a-zA-Z0-9.-]+$/, {
+    message: 'Domain must be a valid hostname',
+  })
   domain: string;
 
   @IsString()
   @MinLength(1)
+  @Matches(/^G[A-Z2-7]{55}$/, {
+    message: 'stellarAddress must be a valid Stellar G-address',
+  })
   stellarAddress: string;
 
   @IsString()
@@ -22,5 +28,8 @@ export class CreateFederationAddressDto {
 
   @IsString()
   @IsOptional()
+  @IsIn(['text', 'id', 'hash', 'return'], {
+    message: 'memoType must be one of text, id, hash, return',
+  })
   memoType?: string;
 }

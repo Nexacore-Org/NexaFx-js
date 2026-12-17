@@ -9,6 +9,7 @@ import {
 @Entity('fee_records')
 @Index(['transactionId'])
 @Index(['userId'])
+@Index(['createdAt', 'currency'])
 export class FeeRecord {
   @PrimaryGeneratedColumn('uuid')
   id: string;

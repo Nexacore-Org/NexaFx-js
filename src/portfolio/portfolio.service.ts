@@ -74,6 +74,9 @@ export class PortfolioService {
   async computeRebalancing(
     params: RebalancingRequest,
   ): Promise<RebalancingSuggestion[]> {
+    if (!params.userId) {
+      throw new BadRequestException('userId is required');
+    }
     this.validateTargetAllocations(params.targetAllocations);
 
     const balances = await this.walletsService.getBalancesForAccount(
@@ -101,11 +104,11 @@ export class PortfolioService {
     );
 
     const holdingsUsd: Record<string, number> = {};
-    let totalValueUsd = 0;
+    let totalValueUsd = Big(0);
     for (const [currency, amount] of Object.entries(holdings)) {
-      const usdAmount = Big(amount).times(rates[currency]).toNumber();
-      holdingsUsd[currency] = usdAmount;
-      totalValueUsd = Big(totalValueUsd).plus(usdAmount).toNumber();
+      const usdAmount = Big(amount).times(rates[currency]);
+      holdingsUsd[currency] = usdAmount.toNumber();
+      totalValueUsd = totalValueUsd.plus(usdAmount);
     }
 
     const suggestions: RebalancingSuggestion[] = [];
@@ -118,7 +121,7 @@ export class PortfolioService {
       const currentAmount = holdings[currency] ?? 0;
       const currentAmountUsd = holdingsUsd[currency] ?? 0;
       const targetPct = params.targetAllocations[currency] ?? 0;
-      const targetAmountUsd = Big(totalValueUsd).times(targetPct).toNumber();
+      const targetAmountUsd = totalValueUsd.times(targetPct).toNumber();
       const differenceUsd = Big(targetAmountUsd)
         .minus(currentAmountUsd)
         .toNumber();
@@ -157,15 +160,20 @@ export class PortfolioService {
         (holdings[balance.currency] ?? 0) + Number(balance.balance);
     }
 
-    let totalValueUsd = 0;
+    const currencies = Object.keys(holdings);
+    const rates: Record<string, number> = {};
+    await Promise.all(
+      currencies.map(async (currency) => {
+        rates[currency] = await this.getUsdRate(currency);
+      }),
+    );
+
+    let totalValueUsd = Big(0);
     for (const [currency, amount] of Object.entries(holdings)) {
-      const rate = await this.getUsdRate(currency);
-      totalValueUsd = Big(totalValueUsd)
-        .plus(Big(amount).times(rate))
-        .toNumber();
+      totalValueUsd = totalValueUsd.plus(Big(amount).times(rates[currency]));
     }
 
-    return { holdings, totalValueUsd };
+    return { holdings, totalValueUsd: totalValueUsd.toNumber() };
   }
 
   async createSnapshot(params: {

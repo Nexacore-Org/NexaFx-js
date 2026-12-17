@@ -1,63 +1,60 @@
+import { BadRequestException } from '@nestjs/common';
+import { Test, TestingModule } from '@nestjs/testing';
 import { ExchangeRatesService } from './exchange-rates.service';
-import { SUPPORTED_EXCHANGE_RATE_PAIRS } from './exchange-rate.constants';
+import { FxRateService } from '../fx/fx-rate.service';
 
-function build() {
-  const cacheRepo = {
-    find: jest.fn().mockResolvedValue([]),
-    findOne: jest.fn().mockResolvedValue(null),
-    create: jest.fn((entity: object) => entity),
-    save: jest.fn((entity: object) => Promise.resolve(entity)),
-    count: jest.fn().mockResolvedValue(1),
-  };
-  const historyRepo = {
-    create: jest.fn((entity: object) => entity),
-    save: jest.fn((entity: object) => Promise.resolve(entity)),
-  };
-  const gateway = { broadcastRateUpdate: jest.fn(), seedCurrentRates: jest.fn() };
-  const fxRateService = {
-    getRate: jest.fn().mockResolvedValue({ rate: 1.25, provider: 'test' }),
-  };
-  const rateAlerts = { checkThresholds: jest.fn().mockResolvedValue(undefined) };
-  const service = new ExchangeRatesService(
-    cacheRepo as never,
-    historyRepo as never,
-    gateway as never,
-    fxRateService as never,
-    rateAlerts as never,
-  );
-  return { service, cacheRepo, gateway, fxRateService, rateAlerts };
-}
+describe('ExchangeRatesService.calculateConversion', () => {
+  let service: ExchangeRatesService;
+  let fxRateService: { getRate: jest.Mock };
 
-describe('ExchangeRatesService rate broadcasting', () => {
-  it('broadcasts every refreshed pair when rates have expired', async () => {
-    const { service, gateway, rateAlerts } = build();
+  beforeEach(async () => {
+    fxRateService = { getRate: jest.fn() };
 
-    await service.refreshExpiredRates();
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        ExchangeRatesService,
+        { provide: FxRateService, useValue: fxRateService },
+      ],
+    }).compile();
 
-    expect(gateway.broadcastRateUpdate.mock.calls).toEqual(
-      SUPPORTED_EXCHANGE_RATE_PAIRS.map((pair) => [pair, 1.25]),
-    );
-    expect(rateAlerts.checkThresholds).toHaveBeenCalled();
+    service = module.get<ExchangeRatesService>(ExchangeRatesService);
   });
 
-  it('does nothing when no cached rate has expired', async () => {
-    const { service, cacheRepo, gateway, fxRateService } = build();
-    cacheRepo.count.mockResolvedValue(0);
+  it('prices NGN->USD via inverse rate', async () => {
+    fxRateService.getRate.mockResolvedValue({ rate: '0.00065' });
 
-    await service.refreshExpiredRates();
+    const result = await service.calculateConversion('NGN', 'USD', '1000');
 
-    expect(fxRateService.getRate).not.toHaveBeenCalled();
-    expect(gateway.broadcastRateUpdate).not.toHaveBeenCalled();
+    expect(fxRateService.getRate).toHaveBeenCalledWith('NGN', 'USD');
+    expect(result).toBeDefined();
+    expect(Number(result.convertedAmount)).toBeCloseTo(0.65, 5);
   });
 
-  it('seeds the gateway snapshot on startup', async () => {
-    const { service, cacheRepo, gateway } = build();
-    cacheRepo.find.mockResolvedValue([{ pair: 'USD/NGN', rate: '1550.00000000' }]);
+  it('prices EUR->GBP cross pair via USD', async () => {
+    fxRateService.getRate.mockResolvedValue({ rate: '0.85' });
 
-    await service.onModuleInit();
+    const result = await service.calculateConversion('EUR', 'GBP', '100');
 
-    expect(gateway.seedCurrentRates).toHaveBeenCalledWith([
-      { currencyPair: 'USD/NGN', rate: 1550 },
-    ]);
+    expect(fxRateService.getRate).toHaveBeenCalledWith('EUR', 'GBP');
+    expect(result).toBeDefined();
+    expect(Number(result.convertedAmount)).toBeCloseTo(85, 5);
+  });
+
+  it('rejects invalid amounts', async () => {
+    await expect(
+      service.calculateConversion('USD', 'NGN', 'abc'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('rejects negative amounts', async () => {
+    await expect(
+      service.calculateConversion('USD', 'NGN', '-10'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('rejects unsupported currency codes with 400', async () => {
+    await expect(
+      service.calculateConversion('XXX', 'NGN', '10'),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 });

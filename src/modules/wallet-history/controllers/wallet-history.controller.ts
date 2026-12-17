@@ -16,6 +16,7 @@ import {
   ApiOkResponse,
   ApiCreatedResponse,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../../auth/guards/jwt.guard';
 import { WalletHistoryService } from '../services/wallet-history.service';
 import { QueryWalletHistoryDto } from '../dto/query-wallet-history.dto';
@@ -37,7 +38,8 @@ export class WalletHistoryController {
 
   @Post('snapshot')
   @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Record a wallet balance snapshot' })
+  @Throttle({ default: { limit: 1, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Record a wallet balance snapshot (rate-limited)' })
   @ApiCreatedResponse({ description: 'Snapshot recorded' })
   async recordSnapshot(@Request() req: any) {
     const userId = req.user?.id ?? req.user?.sub;

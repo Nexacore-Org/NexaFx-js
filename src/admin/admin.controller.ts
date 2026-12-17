@@ -34,6 +34,7 @@ import { AdminTransactionsQueryDto } from './dto/admin-transactions-query.dto';
 import { CbnReportQueryDto } from './dto/cbn-report-query.dto';
 import { ImpersonateUserDto } from './dto/impersonate-user.dto';
 import { TransactionStatus } from '../transactions/transaction.entity';
+import { ReconciliationService } from '../reconciliation/reconciliation.service';
 
 const adminStatsTtlSeconds = parseInt(
   process.env.CACHE_ADMIN_STATS_TTL_SECONDS || '60',
@@ -57,6 +58,7 @@ export class AdminController {
     private readonly adminService: AdminService,
     private readonly approvalService: ApprovalService,
     private readonly spreadService: SpreadService,
+    private readonly reconciliationService: ReconciliationService,
   ) {}
 
   @UseGuards(JwtAuthGuard, AdminRoleGuard, IpAllowlistGuard)
@@ -92,6 +94,29 @@ export class AdminController {
       page: query.page,
       limit: query.limit,
     });
+  }
+
+  @UseGuards(JwtAuthGuard, AdminRoleGuard, IpAllowlistGuard)
+  @Get('reconciliation')
+  listReconciliationResults(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('accountId') accountId?: string,
+  ) {
+    return this.reconciliationService.listResults({
+      page: page ? parseInt(page, 10) : undefined,
+      limit: limit ? parseInt(limit, 10) : undefined,
+      accountId,
+    });
+  }
+
+  @UseGuards(JwtAuthGuard, AdminRoleGuard, IpAllowlistGuard)
+  @Post('reconciliation/run')
+  runReconciliationForAccount(@Body('accountId') accountId: string) {
+    if (!accountId) {
+      throw new BadRequestException('accountId is required');
+    }
+    return this.reconciliationService.reconcileAccount(accountId);
   }
 
   @UseGuards(JwtAuthGuard, AdminRoleGuard, IpAllowlistGuard)
