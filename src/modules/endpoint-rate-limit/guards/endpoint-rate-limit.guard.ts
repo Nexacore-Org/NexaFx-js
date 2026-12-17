@@ -33,11 +33,18 @@ export class EndpointRateLimitGuard implements CanActivate {
         clientId,
       );
 
-      response.setHeader('X-RateLimit-Remaining', result.remaining);
+      if (Number.isFinite(result.remaining)) {
+        response.setHeader('X-RateLimit-Remaining', result.remaining);
+        response.setHeader('X-RateLimit-Limit', result.limit);
+      }
 
       if (!result.allowed) {
         const retryAfterSecs = Math.ceil(result.retryAfterMs / 1000);
         response.setHeader('Retry-After', retryAfterSecs);
+        response.setHeader(
+          'X-RateLimit-Reset',
+          Math.ceil((Date.now() + result.retryAfterMs) / 1000),
+        );
         throw new HttpException(
           {
             statusCode: HttpStatus.TOO_MANY_REQUESTS,

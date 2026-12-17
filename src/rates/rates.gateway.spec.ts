@@ -51,3 +51,26 @@ describe('RatesGateway', () => {
     ]);
   });
 });
+
+describe('RatesGateway replay limits', () => {
+  const make = () => {
+    const gateway = new RatesGateway({ get: jest.fn() } as any);
+    gateway.server = { emit: jest.fn() } as any;
+    gateway.broadcastRateUpdate('USD/NGN', 1550);
+    return gateway;
+  };
+
+  it('allows one replay per interval per socket', () => {
+    const gateway = make();
+    const client = { id: 'c', emit: jest.fn() };
+    gateway.handleReplay(client as any, 0);
+    gateway.handleReplay(client as any, 0);
+    expect(client.emit).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a payload that is not a timestamp', () => {
+    const client = { id: 'c', emit: jest.fn() };
+    make().handleReplay(client as any, { since: 'x' });
+    expect(client.emit).toHaveBeenCalledWith('rates.error', expect.anything());
+  });
+});

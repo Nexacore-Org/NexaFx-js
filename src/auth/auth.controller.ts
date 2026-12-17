@@ -111,7 +111,7 @@ export class AuthController {
   /** End the current session. Send `refreshToken` to revoke a specific one; otherwise the session in the access token (`sid`) is revoked. */
   @HttpCode(HttpStatus.NO_CONTENT)
   @Post('logout')
-  @ApiBearerAuth()
+  @ApiBearerAuth('access-token')
   @ApiOperation({ summary: 'Revoke the current session' })
   @ApiBody({ type: LogoutDto, required: false })
   @ApiNoContentResponse({ description: 'Session revoked' })
@@ -146,7 +146,7 @@ export class AuthController {
   }
   @Post('change-password')
   @HttpCode(HttpStatus.OK)
-  @ApiBearerAuth()
+  @ApiBearerAuth('access-token')
   @ApiOperation({ summary: 'Change password after verifying the current one' })
   @ApiOkResponse({ description: 'Password changed successfully' })
   @ApiBadRequestResponse({ description: 'Current password incorrect or user not found' })

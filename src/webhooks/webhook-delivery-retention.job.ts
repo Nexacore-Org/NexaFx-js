@@ -8,8 +8,8 @@ import { WebhooksService } from './webhooks.service';
  *
  * `webhook_deliveries` stores each request body and had no retention, so the
  * table (and the paginated history query) grew without bound. Retention is
- * controlled by `WEBHOOK_DELIVERY_RETENTION_DAYS`; leaving it unset disables
- * pruning rather than deleting anything unexpectedly.
+ * controlled by `WEBHOOK_DELIVERY_RETENTION_DAYS`, which defaults to 30 days;
+ * set it to 0 to disable pruning.
  */
 @Injectable()
 export class WebhookDeliveryRetentionJob {

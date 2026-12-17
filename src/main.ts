@@ -1,3 +1,4 @@
+import { buildSwaggerConfig } from './bootstrap/swagger-config';
 // Tracing must be initialised before any other imports so that auto-instrumentation
 // can patch modules (http, typeorm, etc.) before they are first required.
 import './tracing';
@@ -9,10 +10,9 @@ import { AppModule } from './app.module';
 import { configureApp } from './bootstrap/configure-app';
 import { Configuration } from './config/configuration';
 import { RedisIoAdapter } from './gateways/redis-adapter';
-import { buildCorsOptions, parseAllowedOrigins } from './config/cors';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  const app = await NestFactory.create(AppModule, { bufferLogs: true, bodyParser: false });
   app.useLogger(app.get(Logger));
 
   const configService = app.get(ConfigService<Configuration>);
@@ -24,14 +24,6 @@ async function bootstrap() {
     await redisIoAdapter.connectToRedis(redisUrl);
     app.useWebSocketAdapter(redisIoAdapter);
   }
-
-  // Behind a proxy or load balancer, trust an explicit hop count or CIDR list so req.ip is the
-  // client (issue #1407). TRUST_PROXY=false (default) | <hops> | <comma-separated CIDRs/names>.
-  const trustProxy = process.env.TRUST_PROXY ?? 'false';
-  app
-    .getHttpAdapter()
-    .getInstance()
-    .set('trust proxy', trustProxy === 'false' ? false : /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
 
   const port = configService.get('app', { infer: true })?.port;
   if (!port || isNaN(port)) {
@@ -95,14 +87,7 @@ async function bootstrap() {
   const nodeEnv = appConfig?.nodeEnv;
   const swaggerEnabled = appConfig?.swaggerEnabled;
   if (nodeEnv !== 'production' || swaggerEnabled) {
-    const swaggerConfig = new DocumentBuilder()
-      .setTitle('NexaFx API')
-      .setDescription('NexaFx financial platform REST API')
-      .setVersion('1.0')
-      .addBearerAuth()
-      // Documented paths are relative to the global prefix.
-      .addServer(`/${GLOBAL_PREFIX}`)
-      .build();
+    const swaggerConfig = buildSwaggerConfig();
 
     const document = SwaggerModule.createDocument(app, swaggerConfig);
     SwaggerModule.setup('api/docs', app, document, {

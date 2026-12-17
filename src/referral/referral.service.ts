@@ -17,6 +17,10 @@ import {
 import { WalletsService } from '../wallet/wallets.service';
 import { UsersService } from '../users/users.service';
 import { isSupportedCurrency } from '../currencies/supported-currencies';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { AuditService } from '../audit/audit.service';
+
+export const REFERRAL_REWARDED = 'referral.rewarded';
 
 export interface ReferralStats {
   totalReferrals: number;
@@ -45,6 +49,8 @@ export class ReferralService {
     private readonly wallets: WalletsService,
     private readonly users: UsersService,
     private readonly dataSource: DataSource,
+    private readonly audit: AuditService,
+    private readonly events: EventEmitter2,
   ) {}
 
   /** Idempotent: a user keeps the same code for the life of the program. */
@@ -158,7 +164,16 @@ export class ReferralService {
     });
   }
 
-  async qualifyReferral(referralId: string): Promise<Referral> {
+  findPendingByReferee(referredId: string): Promise<Referral | null> {
+    return this.referralRepo.findOne({
+      where: { referredId, status: ReferralStatus.PENDING },
+    });
+  }
+
+  async qualifyReferral(
+    referralId: string,
+    actorId = 'system',
+  ): Promise<Referral> {
     const referral = await this.referralRepo.findOne({
       where: { id: referralId },
     });
@@ -171,10 +186,21 @@ export class ReferralService {
 
     referral.status = ReferralStatus.QUALIFIED;
     referral.qualifiedAt = new Date();
-    return this.referralRepo.save(referral);
+    const saved = await this.referralRepo.save(referral);
+    await this.audit.log({
+      userId: referral.referrerId,
+      action: 'referral.qualified',
+      entityType: 'referral',
+      entityId: referral.id,
+      after: { actorId },
+    });
+    return saved;
   }
 
-  async rewardReferral(referralId: string): Promise<RewardResult> {
+  async rewardReferral(
+    referralId: string,
+    actorId = 'system',
+  ): Promise<RewardResult> {
     const referral = await this.referralRepo.findOne({
       where: { id: referralId },
     });
@@ -197,7 +223,7 @@ export class ReferralService {
       );
     }
 
-    return this.dataSource.transaction(async (manager) => {
+    const result = await this.dataSource.transaction(async (manager) => {
       // Atomic claim: only the request that flips QUALIFIED -> REWARDED may
       // credit a wallet, so concurrent retries cannot double-pay.
       const claim = await manager.update(
@@ -250,7 +276,27 @@ export class ReferralService {
       referral.status = ReferralStatus.REWARDED;
       referral.rewardedAt = new Date();
 
+      await this.audit.log(
+        {
+          userId: referral.referrerId,
+          action: 'referral.rewarded',
+          entityType: 'referral',
+          entityId: referral.id,
+          after: { actorId, rewardAmount, refereeRewardAmount, currency },
+        },
+        manager,
+      );
+
       return { referral, reward, refereeReward };
     });
+
+    this.events.emit(REFERRAL_REWARDED, {
+      referralId: referral.id,
+      referrerId: referral.referrerId,
+      referredId: referral.referredId,
+      amount: rewardAmount,
+      currency,
+    });
+    return result;
   }
 }

@@ -1,4 +1,4 @@
-import { csvEscape } from './csv.util';
+import { toCsvCell as csvEscape } from '../../common/csv/csv.util';
 import { assertExportWindow } from '../dto/export-transactions.dto';
 import { ExportStorageService } from './export-storage.service';
 import { JwtService } from '@nestjs/jwt';

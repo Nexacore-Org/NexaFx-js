@@ -23,6 +23,9 @@ import { Role } from '../../../auth/enums/role.enum';
 import { ListSupportTicketsDto } from '../dto/list-support-tickets.dto';
 import { UpdateTicketStatusDto } from '../dto/update-ticket-status.dto';
 import { SupportTicketsService } from '../services/support-tickets.service';
+import { CreateTicketMessageDto } from '../dto/create-ticket-message.dto';
+import { ListTicketMessagesDto } from '../dto/list-ticket-messages.dto';
+import { AuditService } from '../../../audit/audit.service';
 
 interface AuthenticatedRequest {
   user?: { id?: string; sub?: string };
@@ -35,7 +38,52 @@ interface AuthenticatedRequest {
 @UseGuards(JwtAuthGuard)
 @Roles(Role.ADMIN, Role.COMPLIANCE)
 export class AdminSupportTicketsController {
-  constructor(private readonly supportTicketsService: SupportTicketsService) {}
+  constructor(
+    private readonly supportTicketsService: SupportTicketsService,
+    private readonly audit: AuditService,
+  ) {}
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Read any support ticket (staff only)' })
+  async findOne(@Param('id', new ParseUUIDPipe()) id: string) {
+    return this.supportTicketsService.findOneForStaff(id);
+  }
+
+  @Get(':id/messages')
+  @ApiOperation({ summary: 'Read a ticket conversation (staff only)' })
+  async getMessages(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Query(ValidationPipe) dto: ListTicketMessagesDto,
+    @Request() req: AuthenticatedRequest,
+  ) {
+    const actorId = req.user?.id ?? req.user?.sub ?? '';
+    return this.supportTicketsService.getMessages(id, actorId, dto, {
+      asStaff: true,
+    });
+  }
+
+  @Post(':id/messages')
+  @ApiOperation({ summary: 'Reply to any ticket (staff only)' })
+  async reply(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(ValidationPipe) dto: CreateTicketMessageDto,
+    @Request() req: AuthenticatedRequest,
+  ) {
+    const actorId = req.user?.id ?? req.user?.sub ?? '';
+    const message = await this.supportTicketsService.addMessage(
+      id,
+      actorId,
+      dto.message,
+      { asStaff: true },
+    );
+    await this.audit.log({
+      userId: actorId,
+      action: 'support_ticket.staff_reply',
+      entityType: 'support_ticket',
+      entityId: id,
+    });
+    return message;
+  }
 
   @Get()
   @ApiOperation({ summary: 'List the support ticket queue' })

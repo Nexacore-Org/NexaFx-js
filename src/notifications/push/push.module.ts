@@ -1,6 +1,13 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { HttpModule } from '@nestjs/axios';
+import { BullModule } from '@nestjs/bull';
+import {
+  QUEUE_NAMES,
+  getDefaultJobOptions,
+  isBullEnabled,
+} from '../../queues/queue.constants';
+import { PushDeliveryProcessor } from './push-delivery.processor';
 import { DeviceToken } from '../device-token.entity';
 import { PushNotificationService } from './push.service';
 import { DevicesController } from '../devices.controller';
@@ -16,6 +23,14 @@ import { ApnsProvider } from './apns.provider';
     TypeOrmModule.forFeature([DeviceToken, NotificationPreference]),
     NotificationPreferencesModule,
     HttpModule,
+    ...(isBullEnabled()
+      ? [
+          BullModule.registerQueue({
+            name: QUEUE_NAMES.NOTIFICATION,
+            defaultJobOptions: getDefaultJobOptions(),
+          }),
+        ]
+      : []),
   ],
   controllers: [DevicesController],
   providers: [
@@ -24,6 +39,7 @@ import { ApnsProvider } from './apns.provider';
     ApnsProvider,
     NotificationBatchingService,
     NotificationListener,
+    ...(isBullEnabled() ? [PushDeliveryProcessor] : []),
   ],
   exports: [
     PushNotificationService,

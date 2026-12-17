@@ -142,4 +142,24 @@ describe('NotificationListener (#1448)', () => {
 
     expect(dispatch).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['transactions.failed', { senderId: 'u1' }, 'Transfer Failed'],
+    ['transactions.cancelled', { senderId: 'u1' }, 'Transaction Cancelled'],
+    ['dispute.resolved', { userId: 'u1' }, 'Dispute Resolved'],
+    ['dispute.rejected', { userId: 'u1' }, 'Dispute Rejected'],
+    ['dispute.escalated', { userId: 'u1' }, 'Dispute Escalated'],
+    ['account.frozen', { userId: 'u1' }, 'Account Frozen'],
+    ['account.unfrozen', { userId: 'u1' }, 'Account Restored'],
+    ['kyc.tier.changed', { userId: 'u1' }, 'Verification Tier Update'],
+    ['bulk-payment.completed', { userId: 'u1' }, 'Bulk Payment Finished'],
+  ])('notifies the user on %s', async (name, payload, title) => {
+    await emitAndSettle(name, payload);
+
+    expect(dispatch).toHaveBeenCalledWith(
+      'u1',
+      expect.any(String),
+      expect.objectContaining({ title }),
+    );
+  });
 });

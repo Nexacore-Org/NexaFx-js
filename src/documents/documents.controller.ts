@@ -1,13 +1,19 @@
 import {
+  ApiBearerAuth,
+  ApiOkResponse,
+  ApiOperation,
+  ApiProduces,
+  ApiTags,
+} from '@nestjs/swagger';
+import {
   Controller,
+  BadRequestException,
   ForbiddenException,
   Get,
   NotFoundException,
   Param,
-  Query,
   Req,
   Res,
-  UnauthorizedException,
   UseGuards,
   ParseUUIDPipe,
 } from '@nestjs/common';
@@ -16,10 +22,11 @@ import { Repository } from 'typeorm';
 import { Response } from 'express';
 import { Readable } from 'stream';
 import { PdfService } from './pdf.service';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { Transaction } from '../transactions/transaction.entity';
-import { StatementQueryDto } from '../statements/dto/statement-query.dto';
-import { StatementView } from '../statements/statements.types';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import {
+  Transaction,
+  TransactionStatus,
+} from '../transactions/transaction.entity';
 
 interface AuthenticatedRequest {
   user?: {
@@ -27,6 +34,8 @@ interface AuthenticatedRequest {
   };
 }
 
+@ApiTags('documents')
+@ApiBearerAuth('access-token')
 @Controller()
 export class DocumentsController {
   constructor(
@@ -36,6 +45,9 @@ export class DocumentsController {
   ) {}
 
   @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Download statement' })
+  @ApiProduces('application/pdf')
+  @ApiOkResponse({ description: 'Success' })
   @Get('statements/:userId')
   async downloadStatement(
     @Param('userId', ParseUUIDPipe) userId: string,
@@ -76,6 +88,9 @@ export class DocumentsController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Download receipt' })
+  @ApiProduces('application/pdf')
+  @ApiOkResponse({ description: 'Success' })
   @Get('transactions/:id/receipt')
   async downloadReceipt(
     @Param('id', ParseUUIDPipe) id: string,
@@ -111,6 +126,12 @@ export class DocumentsController {
       transaction.receiverId !== callerId
     ) {
       throw new ForbiddenException('You can only download your own receipts');
+    }
+
+    if (transaction.status !== TransactionStatus.COMPLETED) {
+      throw new BadRequestException(
+        'Receipts are only available for completed transactions',
+      );
     }
 
     const pdf = await this.pdfService.generateReceiptPdf(transaction);

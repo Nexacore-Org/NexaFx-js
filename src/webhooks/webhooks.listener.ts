@@ -57,6 +57,28 @@ export class WebhooksListener {
     await this.forward('transactions.reversed', ownerIds, payload);
   }
 
+  // Internal event names are mapped to the catalog names here and only here.
+  @OnEvent('transactions.failed')
+  async onTransactionFailed(payload: Record<string, unknown>): Promise<void> {
+    const ownerIds = [payload.senderId].filter(
+      (id): id is string => typeof id === 'string' && id.length > 0,
+    );
+    await this.forward('transaction.failed', ownerIds, payload);
+  }
+
+  @OnEvent('dispute.filed')
+  @OnEvent('dispute.opened')
+  async onDisputeOpened(payload: Record<string, unknown>): Promise<void> {
+    await this.forwardSided('dispute.opened', payload);
+  }
+
+  @OnEvent('dispute.resolved')
+  @OnEvent('dispute.rejected')
+  @OnEvent('dispute.auto_closed')
+  async onDisputeResolved(payload: Record<string, unknown>): Promise<void> {
+    await this.forwardSided('dispute.resolved', payload);
+  }
+
   /** Single-sided events carry the affected user as `userId`. */
   private async forwardSided(
     eventName: CustomerWebhookEvent,

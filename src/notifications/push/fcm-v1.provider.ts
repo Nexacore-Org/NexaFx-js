@@ -24,6 +24,7 @@ interface OAuthTokenResponse {
 const OAUTH_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const FCM_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
 const TOKEN_EXPIRY_SKEW_SECONDS = 60;
+const REQUEST_TIMEOUT_MS = 8000;
 
 function base64Url(value: string | Buffer): string {
   return Buffer.from(value).toString('base64url');
@@ -35,6 +36,7 @@ export class FcmV1Provider implements PushProvider {
   readonly name = 'fcm-v1';
   private readonly logger = new Logger(FcmV1Provider.name);
   private accessToken = '';
+  private pendingToken: Promise<string> | null = null;
   private tokenExpiresAt = 0;
 
   constructor(
@@ -67,6 +69,7 @@ export class FcmV1Provider implements PushProvider {
           url,
           { message },
           {
+            timeout: REQUEST_TIMEOUT_MS,
             headers: {
               Authorization: `Bearer ${accessToken}`,
               'Content-Type': 'application/json',
@@ -107,10 +110,18 @@ export class FcmV1Provider implements PushProvider {
     }
   }
 
-  private async getAccessToken(): Promise<string> {
+  private getAccessToken(): Promise<string> {
     if (this.accessToken && Date.now() < this.tokenExpiresAt) {
-      return this.accessToken;
+      return Promise.resolve(this.accessToken);
     }
+    // Parallel sends share one OAuth exchange.
+    this.pendingToken ??= this.fetchAccessToken().finally(() => {
+      this.pendingToken = null;
+    });
+    return this.pendingToken;
+  }
+
+  private async fetchAccessToken(): Promise<string> {
 
     const account = this.serviceAccount();
     if (!account?.client_email || !account.private_key) {
@@ -125,7 +136,10 @@ export class FcmV1Provider implements PushProvider {
           grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
           assertion,
         }).toString(),
-        { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } },
+        {
+          timeout: REQUEST_TIMEOUT_MS,
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        },
       ),
     );
 

@@ -58,6 +58,25 @@ describe('toCsvCell (#1380)', () => {
   });
 });
 
+describe('shared export fixture (admin, audit and user exports)', () => {
+  const row = [
+    new Date('2026-01-02T03:04:05.000Z'),
+    null,
+    -5.25,
+    '=SUM(A1)',
+    'say "hi"',
+    'a\\r\\nb',
+    { ok: true },
+    'REF-123',
+  ];
+
+  it('produces one canonical line', () => {
+    expect(toCsvRow(row)).toBe(
+      `2026-01-02T03:04:05.000Z,,-5.25,'=SUM(A1),"say ""hi""","a\\r\\nb","{""ok"":true}",REF-123`,
+    );
+  });
+});
+
 describe('toCsv', () => {
   it('joins header and rows with CRLF and ends with a newline', () => {
     expect(toCsv(['a', 'b'], [[1, 'x'], [2, 'y']])).toBe('a,b\r\n1,x\r\n2,y\r\n');

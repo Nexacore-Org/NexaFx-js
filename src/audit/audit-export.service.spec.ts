@@ -1,8 +1,8 @@
+import { toCsvCell } from '../common/csv/csv.util';
 import {
   AUDIT_CSV_COLUMNS,
   auditCsvHeader,
   auditRowToCsv,
-  escapeCsvCell,
   mapAuditRow,
 } from './audit-export.service';
 
@@ -44,19 +44,19 @@ describe('AuditExportService CSV helpers', () => {
   });
 
   it('quotes commas, quotes and newlines per RFC 4180', () => {
-    expect(escapeCsvCell('plain')).toBe('plain');
-    expect(escapeCsvCell('a,b')).toBe('"a,b"');
-    expect(escapeCsvCell('say "hi"')).toBe('"say ""hi"""');
-    expect(escapeCsvCell('line1\nline2')).toBe('"line1\nline2"');
+    expect(toCsvCell('plain')).toBe('plain');
+    expect(toCsvCell('a,b')).toBe('"a,b"');
+    expect(toCsvCell('say "hi"')).toBe('"say ""hi"""');
+    expect(toCsvCell('line1\nline2')).toBe('"line1\nline2"');
   });
 
   it('neutralises spreadsheet formulas and serialises objects', () => {
-    expect(escapeCsvCell('=SUM(A1:A2)')).toBe("'=SUM(A1:A2)");
-    expect(escapeCsvCell('+1')).toBe("'+1");
-    expect(escapeCsvCell('-1')).toBe("'-1");
-    expect(escapeCsvCell('@cmd')).toBe("'@cmd");
-    expect(escapeCsvCell({ ok: true })).toBe('"{""ok"":true}"');
-    expect(escapeCsvCell(null)).toBe('');
+    expect(toCsvCell('=SUM(A1:A2)')).toBe("'=SUM(A1:A2)");
+    expect(toCsvCell('+1')).toBe("'+1");
+    expect(toCsvCell('-1')).toBe("'-1");
+    expect(toCsvCell('@cmd')).toBe("'@cmd");
+    expect(toCsvCell({ ok: true })).toBe('"{""ok"":true}"');
+    expect(toCsvCell(null)).toBe('');
   });
 
   it('renders a complete CSV row with the mapped values', () => {

@@ -1,4 +1,4 @@
-import { isIPv4, isIPv6 } from 'net';
+import { BlockList, isIPv4, isIPv6 } from 'net';
 import { promises as dns } from 'dns';
 
 /**
@@ -7,35 +7,46 @@ import { promises as dns } from 'dns';
  * changed after registration cannot reach internal services.
  */
 
-const BLOCKED_V4_RANGES: Array<[number, number]> = [
-  [ipv4ToInt('0.0.0.0'), ipv4ToInt('0.255.255.255')],
-  [ipv4ToInt('10.0.0.0'), ipv4ToInt('10.255.255.255')],
-  [ipv4ToInt('100.64.0.0'), ipv4ToInt('100.127.255.255')], // CGNAT
-  [ipv4ToInt('127.0.0.0'), ipv4ToInt('127.255.255.255')],
-  [ipv4ToInt('169.254.0.0'), ipv4ToInt('169.254.255.255')],
-  [ipv4ToInt('172.16.0.0'), ipv4ToInt('172.31.255.255')],
-  [ipv4ToInt('192.0.0.0'), ipv4ToInt('192.0.0.255')],
-  [ipv4ToInt('192.0.2.0'), ipv4ToInt('192.0.2.255')],
-  [ipv4ToInt('192.168.0.0'), ipv4ToInt('192.168.255.255')],
-  [ipv4ToInt('198.18.0.0'), ipv4ToInt('198.19.255.255')],
-  [ipv4ToInt('198.51.100.0'), ipv4ToInt('198.51.100.255')],
-  [ipv4ToInt('203.0.113.0'), ipv4ToInt('203.0.113.255')],
-  [ipv4ToInt('224.0.0.0'), ipv4ToInt('255.255.255.255')],
+/** IANA special-purpose ranges a delivery must never reach. */
+const BLOCKED_V4: Array<[string, number]> = [
+  ['0.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10], // CGNAT
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['172.16.0.0', 12],
+  ['192.0.0.0', 24],
+  ['192.0.2.0', 24],
+  ['192.88.99.0', 24], // 6to4 relay anycast
+  ['192.168.0.0', 16],
+  ['198.18.0.0', 15],
+  ['198.51.100.0', 24],
+  ['203.0.113.0', 24],
+  ['224.0.0.0', 3], // multicast and reserved
 ];
 
-function ipv4ToInt(ip: string): number {
-  const octets = ip.split('.').map((part) => Number(part));
-  if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
-    return -1;
-  }
-  const [a, b, c, d] = octets as [number, number, number, number];
-  return ((a << 24) | (b << 16) | (c << 8) | d) >>> 0;
-}
+const BLOCKED_V6: Array<[string, number]> = [
+  ['::', 96], // unspecified, loopback, IPv4-compatible
+  ['100::', 64], // discard-only
+  ['2001::', 32], // Teredo
+  ['2001:2::', 48], // benchmarking
+  ['2001:10::', 28], // ORCHID
+  ['2001:20::', 28], // ORCHIDv2
+  ['2001:db8::', 32], // documentation
+  ['64:ff9b:1::', 48], // local-use NAT64
+  ['fc00::', 7], // unique local
+  ['fe80::', 10], // link local
+  ['fec0::', 10], // site local
+  ['ff00::', 8], // multicast
+];
+
+const blockedV4 = new BlockList();
+BLOCKED_V4.forEach(([net, bits]) => blockedV4.addSubnet(net, bits, 'ipv4'));
+const blockedV6 = new BlockList();
+BLOCKED_V6.forEach(([net, bits]) => blockedV6.addSubnet(net, bits, 'ipv6'));
 
 function isBlockedIpv4(ip: string): boolean {
-  const value = ipv4ToInt(ip);
-  if (value < 0) return true;
-  return BLOCKED_V4_RANGES.some(([start, end]) => value >= start && value <= end);
+  return blockedV4.check(ip, 'ipv4');
 }
 
 /** Expands a textual IPv6 address into eight 16-bit groups. */
@@ -78,7 +89,10 @@ function expandIpv6(ip: string): number[] | null {
 function isBlockedIpv6(ip: string): boolean {
   const expanded = expandIpv6(ip);
   if (!expanded) return true;
-  const [a, b, c, , , f, h, i] = expanded as [
+  if (blockedV6.check(expanded.map((g) => g.toString(16)).join(':'), 'ipv6')) {
+    return true;
+  }
+  const [a, b, c, d, e, f, h, i] = expanded as [
     number,
     number,
     number,
@@ -88,35 +102,14 @@ function isBlockedIpv6(ip: string): boolean {
     number,
     number,
   ];
+  const embedded = (high: number, low: number) =>
+    isBlockedIpv4(`${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`);
 
-  // Unspecified and loopback.
-  if (expanded.every((group) => group === 0)) return true;
-  if (expanded.slice(0, 7).every((group) => group === 0) && i === 1) return true;
-
-  // IPv4-mapped (::ffff:a.b.c.d) and IPv4-compatible (::a.b.c.d).
-  if (expanded.slice(0, 5).every((group) => group === 0) && f === 0xffff) {
-    return isBlockedIpv4(`${h >> 8}.${h & 0xff}.${i >> 8}.${i & 0xff}`);
-  }
-  if (expanded.slice(0, 6).every((group) => group === 0)) return true;
-
-  // Unique-local, link-local, legacy site-local and multicast.
-  if ((a & 0xfe00) === 0xfc00) return true;
-  if ((a & 0xffc0) === 0xfe80 || (a & 0xffc0) === 0xfec0) return true;
-  if ((a & 0xff00) === 0xff00) return true;
-
-  // Documentation and benchmarking ranges have no place in a delivery URL.
-  if (a === 0x2001 && b === 0x0db8) return true;
-  if (a === 0x2001 && b === 0x0002) return true; // Teredo (embeds an IPv4 host)
-  if (a === 0x2001 && b === 0x0001) return true; // ORCHID
-
-  // NAT64 well-known prefix: the last 32 bits are the embedded IPv4 address.
-  if (a === 0x0064 && b === 0xff9b && c === 0) {
-    return isBlockedIpv4(`${h >> 8}.${h & 0xff}.${i >> 8}.${i & 0xff}`);
-  }
-  // 6to4: the next 32 bits are the embedded IPv4 address.
-  if (a === 0x2002) {
-    return isBlockedIpv4(`${b >> 8}.${b & 0xff}.${c >> 8}.${c & 0xff}`);
-  }
+  // IPv4-mapped and NAT64 carry the IPv4 address in the last 32 bits.
+  if (!a && !b && !c && !d && !e && f === 0xffff) return embedded(h, i);
+  if (a === 0x0064 && b === 0xff9b && c === 0) return embedded(h, i);
+  // 6to4 carries it in the next 32 bits.
+  if (a === 0x2002) return embedded(b, c);
   return false;
 }
 

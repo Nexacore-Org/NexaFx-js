@@ -5,7 +5,7 @@ import { LedgerService } from './ledger.service';
 
 /** Read-only: ledger rows are immutable, so no update/delete routes exist. */
 @ApiTags('ledger')
-@ApiBearerAuth()
+@ApiBearerAuth('access-token')
 @Controller('ledger')
 export class LedgerController {
   constructor(private readonly ledger: LedgerService) {}
