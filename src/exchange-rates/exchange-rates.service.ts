@@ -1,5 +1,11 @@
 import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { Repository, MoreThan, LessThanOrEqual } from 'typeorm';
+import { CronExpression } from '@nestjs/schedule';
+import Big from 'big.js';
+import { ClusterCron } from '../common/locks/cluster-cron.decorator';
+import { ExchangeRateCacheEntity } from './entities/exchange-rate-cache.entity';
+import { ExchangeRateHistoryEntity } from './entities/exchange-rate-history.entity';
 import { Repository, LessThan } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
 import { HttpService } from '@nestjs/axios';
@@ -158,34 +164,38 @@ export class ExchangeRatesService {
     return this.refreshPair(normalized);
   }
 
-  async calculateConversion(
-    from: string,
-    to: string,
-    amount: number,
-  ): Promise<{ from: string; to: string; amount: number; rate: number; convertedAmount: number; cachedAt: Date; stale: boolean }> {
-    if (!Number.isFinite(amount) || amount < 0) {
-      throw new BadRequestException('Amount must be a non-negative number');
-    }
-    const pair = `${from}/${to}`.toUpperCase();
-    const result = await this.getRateByPair(pair);
+  async calculateConversion(from: string, to: string, amount: number) {
+    const fromCode = from.toUpperCase();
+    const toCode = to.toUpperCase();
 
-    if (result.stale) {
-      const row = await this.cacheRepo.findOne({ where: { pair } });
-      if (!row || this.isBeyondMaxStale(row)) {
-        throw new BadRequestException(
-          `Exchange rate for ${pair} is stale beyond the allowed window`,
-        );
-      }
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new BadRequestException('Amount must be a positive number');
     }
+
+    let rate: Big;
+    try {
+      const result = await this.fxRateService.getRate(fromCode, toCode);
+      rate = new Big(result.rate.toString());
+    } catch (error) {
+      throw new BadRequestException(
+        `No rate available for pair ${fromCode}/${toCode}`,
+      );
+    }
+
+    if (!rate.gt(0)) {
+      throw new BadRequestException('No rate available for pair');
+    }
+
+    const convertedAmount = new Big(amount.toString())
+      .times(rate)
+      .toFixed(8);
 
     return {
-      from: from.toUpperCase(),
-      to: to.toUpperCase(),
+      from: fromCode,
+      to: toCode,
       amount,
-      rate: result.rate,
-      convertedAmount: amount * result.rate,
-      cachedAt: result.cachedAt,
-      stale: !!result.stale,
+      convertedAmount: Number(convertedAmount),
+      rate: Number(rate.toFixed(8)),
     };
   }
 

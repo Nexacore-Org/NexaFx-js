@@ -2,6 +2,7 @@ import { Controller, Get, Param, Query } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiOkResponse, ApiQuery } from '@nestjs/swagger';
 import { ExchangeRatesService } from './exchange-rates.service';
 import { QueryExchangeRateHistoryDto } from './dto/query-exchange-rate-history.dto';
+import { CalculateConversionDto } from './dto/calculate-conversion.dto';
 
 @ApiTags('Exchange Rates')
 @Controller('exchange-rates')
@@ -31,15 +32,11 @@ export class ExchangeRatesController {
 
   @Get('calculate')
   @ApiOperation({ summary: 'Lightweight currency conversion calculator' })
-  async calculate(
-    @Query('from') from: string,
-    @Query('to') to: string,
-    @Query('amount') amount: string,
-  ) {
+  async calculate(@Query() query: CalculateConversionDto) {
     const result = await this.exchangeRatesService.calculateConversion(
-      from || 'USD',
-      to || 'NGN',
-      parseFloat(amount || '1'),
+      query.from || 'USD',
+      query.to || 'NGN',
+      query.amount || '1',
     );
     return { success: true, data: result };
   }
