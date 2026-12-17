@@ -95,6 +95,7 @@ export class WalletsService {
         balance: Number(saved.balance),
         label: saved.label,
         color: saved.color,
+        isPrimary: saved.isPrimary,
         createdAt: saved.createdAt,
         updatedAt: saved.updatedAt,
       };
@@ -128,6 +129,7 @@ export class WalletsService {
       balance: Number(wallet.balance),
       label: wallet.label,
       color: wallet.color,
+      isPrimary: wallet.isPrimary,
       createdAt: wallet.createdAt,
       updatedAt: wallet.updatedAt,
     };
@@ -145,9 +147,70 @@ export class WalletsService {
       balance: Number(wallet.balance),
       label: wallet.label,
       color: wallet.color,
+      isPrimary: wallet.isPrimary,
       createdAt: wallet.createdAt,
       updatedAt: wallet.updatedAt,
     }));
+  }
+
+  /**
+   * #1728: atomically switch the primary wallet for an account. Unsets any
+   * previous primary and sets the target currency as primary inside a single
+   * transaction so the partial unique index (accountId) WHERE isPrimary is
+   * never violated under concurrency.
+   */
+  async setPrimaryWallet(
+    accountId: string,
+    currency: string,
+  ): Promise<WalletBalance> {
+    const normalizedCurrency = this.validateCurrency(currency);
+
+    return withTransaction(this.dataSource, async (manager) => {
+      // Ensure the target wallet row exists before switching.
+      await manager
+        .createQueryBuilder()
+        .insert()
+        .into(WalletBalanceEntity)
+        .values({ accountId, currency: normalizedCurrency, balance: 0 } as any)
+        .orIgnore()
+        .execute();
+
+      // Lock all of this account's wallets so concurrent switches serialize.
+      const wallets = await manager.find(WalletBalanceEntity, {
+        where: { accountId },
+        lock: { mode: 'pessimistic_write' as const },
+      });
+
+      const target = wallets.find((w) => w.currency === normalizedCurrency);
+      if (!target) {
+        throw new BadRequestException(`Wallet not found for currency: ${currency}`);
+      }
+
+      // Unset previous primary first so the partial unique index stays valid.
+      for (const wallet of wallets) {
+        if (wallet.isPrimary && wallet.id !== target.id) {
+          wallet.isPrimary = false;
+          await manager.save(wallet);
+        }
+      }
+
+      if (!target.isPrimary) {
+        target.isPrimary = true;
+        await manager.save(target);
+      }
+
+      return {
+        id: target.id,
+        accountId: target.accountId,
+        currency: target.currency,
+        balance: Number(target.balance),
+        label: target.label,
+        color: target.color,
+        isPrimary: target.isPrimary,
+        createdAt: target.createdAt,
+        updatedAt: target.updatedAt,
+      };
+    });
   }
 
   private validateCurrency(currency: string): string {
@@ -225,33 +288,5 @@ export class WalletsService {
     }
     return { swept: false, reason: 'Balance below threshold' };
     });
-  }
-
-  async updateCustomization(accountId: string, currency: string, label?: string, color?: string): Promise<WalletBalance> {
-    const normalizedCurrency = this.validateCurrency(currency);
-    if (label !== undefined && label.length > 100) {
-      throw new BadRequestException('label must be a string of at most 100 characters');
-    }
-    if (color !== undefined && !/^#[0-9a-f]{6}$/i.test(color)) {
-      throw new BadRequestException('color must be a hex color like #aabbcc');
-    }
-    const wallet = await this.walletRepository.findOne({ where: { accountId, currency: normalizedCurrency } });
-    if (!wallet) {
-      throw new BadRequestException('Wallet not found');
-    }
-    if (label !== undefined) wallet.label = label;
-    if (color !== undefined) wallet.color = color;
-    
-    const saved = await this.walletRepository.save(wallet);
-    return {
-      id: saved.id,
-      accountId: saved.accountId,
-      currency: saved.currency,
-      balance: Number(saved.balance),
-      label: saved.label,
-      color: saved.color,
-      createdAt: saved.createdAt,
-      updatedAt: saved.updatedAt,
-    };
   }
 }
