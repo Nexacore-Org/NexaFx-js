@@ -25,41 +25,6 @@ describe('ScheduledReportsService', () => {
       ...overrides,
     };
   }
-  NotificationChannel,
-  NotificationEventType,
-} from '../notification-preferences/notification-preference.entity';
-import { ScheduledReportsService } from './scheduled-reports.service';
-import {
-  ReportType,
-  ReportFrequency,
-} from './entities/scheduled-report.entity';
-
-describe('NotificationPreferencesService', () => {
-  it('returns true when no preference row exists', async () => {
-    const repo = { findOne: jest.fn().mockResolvedValue(null) };
-    const service = new NotificationPreferencesService(repo as any);
-    await expect(
-      service.shouldNotify(
-        'u1',
-        NotificationChannel.EMAIL,
-        NotificationEventType.SECURITY,
-      ),
-    ).resolves.toBe(true);
-  });
-
-  it('honors an explicit isEnabled flag', async () => {
-    const repo = {
-      findOne: jest.fn().mockResolvedValue({ isEnabled: false }),
-    };
-    const service = new NotificationPreferencesService(repo as any);
-    await expect(
-      service.shouldNotify(
-        'u1',
-        NotificationChannel.PUSH,
-        NotificationEventType.KYC,
-      ),
-    ).resolves.toBe(false);
-  });
 
   function makeService(
     options: {
@@ -86,12 +51,6 @@ describe('NotificationPreferencesService', () => {
     };
     const config = {
       get: jest.fn((key: string) => options.config?.[key]),
-      create: jest.fn((dto: unknown) => ({
-        ...(dto as Record<string, unknown>),
-      })),
-      save: jest.fn((dto) => Promise.resolve({ ...created, ...dto })),
-      upsert: jest.fn().mockResolvedValue(undefined),
-      findOneOrFail: jest.fn().mockResolvedValue({ ...created }),
     };
     const generate =
       options.generate ??
@@ -130,21 +89,6 @@ describe('NotificationPreferencesService', () => {
     const { service } = makeService({
       reports: { count: jest.fn().mockResolvedValue(10) },
       config: { 'scheduledReports.maxActivePerUser': 10 },
-describe('ScheduledReportsService', () => {
-  it('schedules the first run from the requested frequency', async () => {
-    const repo = {
-      create: jest.fn((row: unknown) => ({
-        ...(row as Record<string, unknown>),
-      })),
-      save: jest.fn((row) => Promise.resolve(row)),
-      find: jest.fn(),
-      findOne: jest.fn(),
-    };
-    const service = new ScheduledReportsService(repo as any);
-    const created = await service.create({
-      userId: 'u1',
-      reportType: ReportType.FEE_SUMMARY,
-      frequency: ReportFrequency.DAILY,
     });
 
     await expect(
@@ -256,5 +200,42 @@ describe('ScheduledReportsService', () => {
     await service.remove(report.id, userId);
 
     expect(reportRepo.remove).toHaveBeenCalledWith(report);
+  });
+
+  it('does not send again when recording the run fails after delivery', async () => {
+    const report = makeReport();
+    const { service, runRepo, deliver } = makeService({
+      reports: { find: jest.fn().mockResolvedValue([report]) },
+    });
+    runRepo.save.mockRejectedValue(new Error('db down'));
+
+    await service.processDueReports();
+
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(runRepo.save).toHaveBeenCalledTimes(1);
+    expect(report.nextRunAt.getTime()).toBeGreaterThan(Date.now() + 60000);
+  });
+
+  it('clamps a monthly run from the 31st to the end of the next month', () => {
+    const { service } = makeService();
+
+    const next: Date = (service as any).computeNextRun(
+      ReportFrequency.MONTHLY,
+      new Date(2026, 0, 31, 12),
+    );
+
+    expect([next.getMonth(), next.getDate()]).toEqual([1, 28]);
+  });
+
+  it('only loads active reports, so inactive ones are skipped', async () => {
+    const { service, reportRepo } = makeService();
+
+    await service.processDueReports();
+
+    expect(reportRepo.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ isActive: true }),
+      }),
+    );
   });
 });

@@ -27,6 +27,16 @@ function build(
     save: jest.fn((value: unknown): Promise<unknown> => Promise.resolve(value)),
     findAndCount: jest.fn().mockResolvedValue([[], 0]),
   };
+  Object.assign(ticketRepo, {
+    manager: {
+      transaction: jest.fn((work: (m: unknown) => unknown) =>
+        work({
+          getRepository: (entity: { name: string }) =>
+            entity.name === 'TicketMessageEntity' ? messageRepo : ticketRepo,
+        }),
+      ),
+    },
+  });
   const usersService = { findByIdOrNull: jest.fn() };
   const events = { emit: jest.fn() };
   const service = new SupportTicketsService(
@@ -233,7 +243,8 @@ describe('SupportTicketsService', () => {
       await expect(service.reopen('t1', 'agent')).resolves.toEqual(
         expect.objectContaining({
           status: TicketStatus.OPEN,
-          resolvedAt: undefined,
+          resolvedAt: null,
+          closedAt: null,
         }),
       );
       expect(events.emit).toHaveBeenCalledWith(
@@ -305,6 +316,7 @@ describe('SupportTicketsService', () => {
         ticketId: 't1',
         senderId: 'owner',
         message: 'hello',
+        isStaff: false,
       });
     });
 
@@ -351,6 +363,41 @@ describe('SupportTicketsService', () => {
       await expect(service.addMessage('t1', 'owner', 'hello')).rejects.toThrow(
         'message limit',
       );
+    });
+
+    it('refuses messages on a closed ticket', async () => {
+      const { service, messageRepo } = build({
+        id: 't1',
+        userId: 'owner',
+        status: TicketStatus.CLOSED,
+      });
+      await expect(service.addMessage('t1', 'owner', 'hi')).rejects.toThrow(
+        'closed',
+      );
+      expect(messageRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('returns a waiting ticket to in progress on a customer reply', async () => {
+      const { service, ticketRepo, events } = build({
+        id: 't1',
+        userId: 'owner',
+        status: TicketStatus.WAITING_CUSTOMER,
+      });
+      await service.addMessage('t1', 'owner', 'here you go');
+      expect(ticketRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ status: TicketStatus.IN_PROGRESS }),
+      );
+      expect(events.emit).toHaveBeenCalledWith(
+        SupportTicketEvents.MESSAGE_ADDED,
+        expect.objectContaining({ senderRole: 'customer' }),
+      );
+    });
+
+    it('lets unassigned staff reply', async () => {
+      const { service } = build();
+      await expect(
+        service.addMessage('t1', 'admin-1', 'hi', { asStaff: true }),
+      ).resolves.toEqual(expect.objectContaining({ isStaff: true }));
     });
 
     it('paginates messages for the owner', async () => {

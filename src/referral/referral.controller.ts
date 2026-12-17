@@ -84,15 +84,21 @@ export class ReferralController {
   @ApiOperation({ summary: 'Qualify' })
   @ApiCreatedResponse({ description: 'Success' })
   @Post(':id/qualify')
-  qualify(@Param('id', ParseUUIDPipe) id: string) {
-    return this.referralService.qualifyReferral(id);
+  qualify(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.referralService.qualifyReferral(id, req.user?.sub);
   }
 
   @UseGuards(JwtAuthGuard, AdminRoleGuard)
   @ApiOperation({ summary: 'Reward' })
   @ApiCreatedResponse({ description: 'Success' })
   @Post(':id/reward')
-  reward(@Param('id', ParseUUIDPipe) id: string) {
-    return this.referralService.rewardReferral(id);
+  reward(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.referralService.rewardReferral(id, req.user?.sub);
   }
 }

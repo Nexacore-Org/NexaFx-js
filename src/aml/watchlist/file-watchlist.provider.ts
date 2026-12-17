@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { readFileSync } from 'fs';
+import { readFileSync, statSync } from 'fs';
 import { DEFAULT_WATCHLIST } from './default-watchlist';
 import {
   WatchlistEntry,
@@ -11,20 +11,40 @@ import {
 @Injectable()
 export class FileWatchlistProvider implements WatchlistProvider {
   private cachedPath: string | undefined;
+  private cachedModified = 0;
   private cachedEntries: WatchlistEntry[] = [];
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(private readonly config: ConfigService) {
+    // The built-in list is a placeholder and must not stand in for real data.
+    if (
+      process.env.NODE_ENV === 'production' &&
+      !config.get<string>('aml.watchlistPath')
+    ) {
+      throw new Error('AML_WATCHLIST_PATH must be set in production');
+    }
+  }
 
   async getEntries(type?: WatchlistType): Promise<WatchlistEntry[]> {
     await Promise.resolve();
     const path = this.config.get<string>('aml.watchlistPath') || '';
     if (!path) return this.filter(DEFAULT_WATCHLIST, type);
 
-    if (this.cachedPath !== path) {
+    // Reload when the file is replaced, without a restart.
+    const modified = this.modifiedAt(path);
+    if (this.cachedPath !== path || this.cachedModified !== modified) {
       this.cachedEntries = this.load(path);
       this.cachedPath = path;
+      this.cachedModified = modified;
     }
     return this.filter(this.cachedEntries, type);
+  }
+
+  private modifiedAt(path: string): number {
+    try {
+      return statSync(path).mtimeMs;
+    } catch {
+      return 0; // load() reports the unreadable file
+    }
   }
 
   private filter(

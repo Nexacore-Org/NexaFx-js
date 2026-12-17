@@ -91,6 +91,8 @@ describe('ReferralService', () => {
       wallets as unknown as WalletsService,
       users as unknown as UsersService,
       dataSource as unknown as DataSource,
+      { log: jest.fn() } as any,
+      { emit: jest.fn() } as any,
     );
   });
 

@@ -7,14 +7,13 @@ import {
 } from '@nestjs/swagger';
 import {
   Controller,
+  BadRequestException,
   ForbiddenException,
   Get,
   NotFoundException,
   Param,
-  Query,
   Req,
   Res,
-  UnauthorizedException,
   UseGuards,
   ParseUUIDPipe,
 } from '@nestjs/common';
@@ -23,10 +22,11 @@ import { Repository } from 'typeorm';
 import { Response } from 'express';
 import { Readable } from 'stream';
 import { PdfService } from './pdf.service';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { Transaction } from '../transactions/transaction.entity';
-import { StatementQueryDto } from '../statements/dto/statement-query.dto';
-import { StatementView } from '../statements/statements.types';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import {
+  Transaction,
+  TransactionStatus,
+} from '../transactions/transaction.entity';
 
 interface AuthenticatedRequest {
   user?: {
@@ -126,6 +126,12 @@ export class DocumentsController {
       transaction.receiverId !== callerId
     ) {
       throw new ForbiddenException('You can only download your own receipts');
+    }
+
+    if (transaction.status !== TransactionStatus.COMPLETED) {
+      throw new BadRequestException(
+        'Receipts are only available for completed transactions',
+      );
     }
 
     const pdf = await this.pdfService.generateReceiptPdf(transaction);

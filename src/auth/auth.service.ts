@@ -103,11 +103,17 @@ export class AuthService {
       },
     );
 
+    // Best effort: the referral module applies the code on its own, so a bad
+    // one can never fail a signup.
+    if (dto.referralCode) {
+      this.events.emit('auth.registered', {
+        userId: user.id,
+        referralCode: dto.referralCode,
+      });
+    }
+
     // Terms were accepted in the same transaction, so nothing is pending.
     return this.issueSession(user, context, null);
-    return this.issueToken(user.id, user.email, user.role, {
-      tokenVersion: user.tokenVersion,
-    });
   }
 
   /**
@@ -158,7 +164,7 @@ export class AuthService {
       result.newlyLocked ?? (result.failedLoginAttempts === MAX_FAILED_ATTEMPTS && !!result.lockedUntil);
     if (lockedNow) {
       try {
-        await this.mailService?.sendAccountLockedEmail({
+        await this.mailService.sendAccountLockedEmail({
           to: user.email,
           lockoutMinutes: LOCKOUT_MINUTES,
           failedAttempts: MAX_FAILED_ATTEMPTS,
@@ -272,9 +278,6 @@ export class AuthService {
     });
 
     return this.issueSession(user, context, requiresAction);
-    return this.issueToken(user.id, user.email, user.role, {
-      tokenVersion: user.tokenVersion,
-    });
   }
 
   /**
@@ -289,11 +292,13 @@ export class AuthService {
     requiresAction: RequiresAction = null,
   ): Promise<AuthTokenResponse> {
     if (!this.refreshTokens) {
-      return { ...this.issueToken(user.id, user.email, user.role, user.tokenVersion), requiresAction };
+      const access = this.issueToken(user.id, user.email, user.role, {
+        tokenVersion: user.tokenVersion,
+      });
+      return { ...access, requiresAction };
     }
     const session = await this.refreshTokens.createToken(user.id, parseDeviceInfo(context));
     return {
-      ...this.issueToken(user.id, user.email, user.role, user.tokenVersion, session.id),
       ...this.issueToken(user.id, user.email, user.role, {
         tokenVersion: user.tokenVersion,
         sid: session.id,
@@ -319,21 +324,9 @@ export class AuthService {
       throw new UnauthorizedException('Refresh tokens are not available');
     }
 
-    const rotated = await this.refreshTokens.rotateToken(refreshToken, parseDeviceInfo(context));
-
-    // Take identity and role from the database, not the presented token, so
-    // demotions and deactivations take effect on the next refresh.
-    const user = await this.usersService.findById(rotated.userId);
-    const isDeactivated = user ? await this.deactivationService?.isUserDeactivated(user.id) : false;
-    if (!user || user.isActive === false || isDeactivated) {
-      await this.refreshTokens.revokeUserTokens(rotated.userId);
-      throw new UnauthorizedException('Account is not active');
     let rotated: { id: string; userId: string; token: string; expiresAt: Date };
     try {
-      rotated = await this.refreshTokens.rotateToken(
-        refreshToken,
-        parseDeviceInfo(context),
-      );
+      rotated = await this.refreshTokens.rotateToken(refreshToken, parseDeviceInfo(context));
     } catch (err) {
       if (err instanceof UnauthorizedException) throw err;
       throw new UnauthorizedException('Invalid or expired refresh token');
@@ -342,15 +335,15 @@ export class AuthService {
     // Take identity and role from the database, not the presented token, so
     // demotions and deactivations take effect on the next refresh.
     const user = await this.usersService.findByIdOrNull(rotated.userId);
-    if (!user || user.isActive === false) {
-      throw new UnauthorizedException('Account is not active');
-    }
-    if (await this.deactivationService?.isUserDeactivated(user.id)) {
+    const isDeactivated = user
+      ? await this.deactivationService?.isUserDeactivated(user.id)
+      : false;
+    if (!user || user.isActive === false || isDeactivated) {
+      await this.refreshTokens.revokeUserTokens(rotated.userId);
       throw new UnauthorizedException('Account is not active');
     }
 
     return {
-      ...this.issueToken(user.id, user.email, user.role, user.tokenVersion, rotated.id),
       ...this.issueToken(user.id, user.email, user.role, {
         tokenVersion: user.tokenVersion,
         sid: rotated.id,
@@ -387,7 +380,6 @@ export class AuthService {
     await this.usersService.updatePassword(user.id, newHash);
   }
 
-  private issueToken(userId: string, email: string, role: string, tokenVersion = 0, sid?: string) {
   private issueToken(
     userId: string,
     email: string,
@@ -400,8 +392,6 @@ export class AuthService {
         email,
         role,
         typ: TokenType.ACCESS,
-        tv: tokenVersion ?? 0,
-        ...(sid ? { sid } : {}),
         tv: options.tokenVersion ?? 0,
         ...(options.sid ? { sid: options.sid } : {}),
       }),

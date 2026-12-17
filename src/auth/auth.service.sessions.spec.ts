@@ -16,6 +16,7 @@ function build(termsAccepted = true) {
   const usersService = {
     findByEmail: jest.fn().mockResolvedValue(user),
     findById: jest.fn().mockResolvedValue(user),
+    findByIdOrNull: jest.fn().mockResolvedValue(user),
     resetLoginFailures: jest.fn(),
     createWithin: jest.fn(),
   };
@@ -129,5 +130,16 @@ describe('AuthService sessions (issue #1515)', () => {
 
     await expect(service.rotateRefreshToken('rt-1')).rejects.toBeInstanceOf(UnauthorizedException);
     expect(refreshTokens.revokeUserTokens).toHaveBeenCalledWith('user-1');
+  });
+});
+
+describe('AuthService refresh (issue #1768)', () => {
+  it('rotates exactly once per refresh', async () => {
+    const { service, refreshTokens, jwtService } = build();
+
+    await service.rotateRefreshToken('rt-1');
+
+    expect(refreshTokens.rotateToken).toHaveBeenCalledTimes(1);
+    expect(jwtService.sign).toHaveBeenCalledTimes(1);
   });
 });

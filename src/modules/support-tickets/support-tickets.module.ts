@@ -7,6 +7,7 @@ import { SupportTicketsController } from './controllers/support-tickets.controll
 import { AdminSupportTicketsController } from './controllers/admin-support-tickets.controller';
 import { UsersModule } from '../../users/users.module';
 import { MailModule } from '../../mail/mail.module';
+import { AuditModule } from '../../audit/audit.module';
 import { SupportTicketMailListener } from './listeners/support-ticket-mail.listener';
 
 @Module({
@@ -14,6 +15,7 @@ import { SupportTicketMailListener } from './listeners/support-ticket-mail.liste
     TypeOrmModule.forFeature([SupportTicketEntity, TicketMessageEntity]),
     UsersModule,
     MailModule,
+    AuditModule,
   ],
   controllers: [SupportTicketsController, AdminSupportTicketsController],
   providers: [SupportTicketsService, SupportTicketMailListener],

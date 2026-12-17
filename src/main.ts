@@ -10,10 +10,9 @@ import { AppModule } from './app.module';
 import { configureApp } from './bootstrap/configure-app';
 import { Configuration } from './config/configuration';
 import { RedisIoAdapter } from './gateways/redis-adapter';
-import { buildCorsOptions, parseAllowedOrigins } from './config/cors';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  const app = await NestFactory.create(AppModule, { bufferLogs: true, bodyParser: false });
   app.useLogger(app.get(Logger));
 
   const configService = app.get(ConfigService<Configuration>);
@@ -25,14 +24,6 @@ async function bootstrap() {
     await redisIoAdapter.connectToRedis(redisUrl);
     app.useWebSocketAdapter(redisIoAdapter);
   }
-
-  // Behind a proxy or load balancer, trust an explicit hop count or CIDR list so req.ip is the
-  // client (issue #1407). TRUST_PROXY=false (default) | <hops> | <comma-separated CIDRs/names>.
-  const trustProxy = process.env.TRUST_PROXY ?? 'false';
-  app
-    .getHttpAdapter()
-    .getInstance()
-    .set('trust proxy', trustProxy === 'false' ? false : /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
 
   const port = configService.get('app', { infer: true })?.port;
   if (!port || isNaN(port)) {

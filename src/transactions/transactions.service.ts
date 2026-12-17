@@ -19,6 +19,7 @@ import { UserDeactivationService } from '../modules/user-deactivation/services/u
 import { FeesService } from '../fees/fees.service';
 import { AccountFreezeService } from '../modules/account-freeze/services/account-freeze.service';
 import { ExchangeRateService } from '../fx/exchange-rate.service';
+import { AmlGateService } from '../aml/aml-gate.service';
 import { TransactionEvent } from '../common/events/transaction-events';
 
 export interface TransferDto {
@@ -115,6 +116,7 @@ export class TransactionsService implements OnModuleInit {
     private readonly deactivationService: UserDeactivationService,
     private readonly termsService: TermsAcceptanceService,
     @Optional() private readonly accountFreezeService?: AccountFreezeService,
+    @Optional() private readonly amlGate?: AmlGateService,
   ) {}
 
   /** Tells admins about large movements; never affects the transaction. */
@@ -209,6 +211,14 @@ export class TransactionsService implements OnModuleInit {
     if (!receiver || (await this.deactivationService.isUserDeactivated(dto.receiverId))) {
       throw new NotFoundException('Receiver not found');
     }
+
+    // Watchlist screening happens before any row or balance changes.
+    await this.amlGate?.assertTransferAllowed({
+      senderId: dto.senderId,
+      counterpartyName: `${receiver.firstName} ${receiver.lastName}`.trim(),
+      amount: dto.amount,
+      currency: dto.currency,
+    });
 
     // Generate a reference when omitted; replay an identical duplicate, else 409.
     if (!dto.reference) {

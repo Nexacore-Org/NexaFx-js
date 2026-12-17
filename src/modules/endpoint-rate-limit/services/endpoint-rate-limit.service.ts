@@ -13,6 +13,7 @@ import {
 } from '../dto/endpoint-rate-limit.dto';
 
 export const ENDPOINT_RATE_LIMIT_REDIS = 'ENDPOINT_RATE_LIMIT_REDIS';
+const CONFIG_CACHE_TTL_MS = 30_000;
 
 /**
  * Atomic sliding-window check against a Redis sorted set.
@@ -46,6 +47,10 @@ return {1, maxRequests - count - 1, 0}
 @Injectable()
 export class EndpointRateLimitService {
   private readonly logger = new Logger(EndpointRateLimitService.name);
+  private cache: {
+    loadedAt: number;
+    configs: Map<string, EndpointRateLimitConfigEntity>;
+  } | null = null;
 
   constructor(
     @InjectRepository(EndpointRateLimitConfigEntity)
@@ -58,10 +63,13 @@ export class EndpointRateLimitService {
     endpoint: string,
     method: string,
     clientId = 'anonymous',
-  ): Promise<{ allowed: boolean; remaining: number; retryAfterMs: number }> {
-    const config = await this.configRepo.findOne({
-      where: { endpoint, method: method.toUpperCase() as HttpMethod, isActive: true },
-    });
+  ): Promise<{
+    allowed: boolean;
+    remaining: number;
+    retryAfterMs: number;
+    limit?: number;
+  }> {
+    const config = await this.findActiveConfig(endpoint, method.toUpperCase());
 
     if (!config) {
       return { allowed: true, remaining: Infinity, retryAfterMs: 0 };
@@ -70,22 +78,57 @@ export class EndpointRateLimitService {
     const key = `endpoint-rate-limit:${method.toUpperCase()}:${endpoint}:${clientId}`;
     const now = Date.now();
 
-    const [allowed, remaining, oldest] = (await this.redis.eval(
-      SLIDING_WINDOW_SCRIPT,
-      1,
-      key,
-      now,
-      config.windowMs,
-      config.maxRequests,
-      `${now}:${randomUUID()}`,
-    )) as [number, number, number];
+    let reply: [number, number, number];
+    try {
+      reply = (await this.redis.eval(
+        SLIDING_WINDOW_SCRIPT,
+        1,
+        key,
+        now,
+        config.windowMs,
+        config.maxRequests,
+        `${now}:${randomUUID()}`,
+      )) as [number, number, number];
+    } catch (error) {
+      if (config.failOpen === false) throw error;
+      this.logger.warn(
+        `Rate limit store unavailable, allowing ${method} ${endpoint}: ${(error as Error).message}`,
+      );
+      return { allowed: true, remaining: Infinity, retryAfterMs: 0 };
+    }
+    const [allowed, remaining, oldest] = reply;
 
     if (!allowed) {
       const retryAfterMs = oldest + config.windowMs - now;
-      return { allowed: false, remaining: 0, retryAfterMs: Math.max(retryAfterMs, 1) };
+      return {
+        allowed: false,
+        remaining: 0,
+        retryAfterMs: Math.max(retryAfterMs, 1),
+        limit: config.maxRequests,
+      };
     }
 
-    return { allowed: true, remaining, retryAfterMs: 0 };
+    return {
+      allowed: true,
+      remaining,
+      retryAfterMs: 0,
+      limit: config.maxRequests,
+    };
+  }
+
+  /** All active configs are loaded together and reused for a short TTL. */
+  private async findActiveConfig(
+    endpoint: string,
+    method: string,
+  ): Promise<EndpointRateLimitConfigEntity | undefined> {
+    if (!this.cache || Date.now() - this.cache.loadedAt > CONFIG_CACHE_TTL_MS) {
+      const rows = await this.configRepo.find({ where: { isActive: true } });
+      this.cache = {
+        loadedAt: Date.now(),
+        configs: new Map(rows.map((r) => [`${r.method}:${r.endpoint}`, r])),
+      };
+    }
+    return this.cache.configs.get(`${method}:${endpoint}`);
   }
 
   async listConfigs(): Promise<EndpointRateLimitConfigEntity[]> {
@@ -101,8 +144,11 @@ export class EndpointRateLimitService {
       maxRequests: dto.maxRequests,
       windowMs: dto.windowMs,
       isActive: dto.isActive ?? true,
+      failOpen: dto.failOpen ?? !dto.endpoint.includes('/auth/'),
     });
-    return this.configRepo.save(config);
+    const saved = await this.configRepo.save(config);
+    this.cache = null;
+    return saved;
   }
 
   async updateConfig(
@@ -119,8 +165,11 @@ export class EndpointRateLimitService {
     if (dto.maxRequests !== undefined) config.maxRequests = dto.maxRequests;
     if (dto.windowMs !== undefined) config.windowMs = dto.windowMs;
     if (dto.isActive !== undefined) config.isActive = dto.isActive;
+    if (dto.failOpen !== undefined) config.failOpen = dto.failOpen;
 
-    return this.configRepo.save(config);
+    const saved = await this.configRepo.save(config);
+    this.cache = null;
+    return saved;
   }
 
   async getDefaultConfigs(): Promise<CreateEndpointRateLimitDto[]> {

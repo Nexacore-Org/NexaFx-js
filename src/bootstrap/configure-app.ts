@@ -8,6 +8,7 @@ import * as express from 'express';
 import * as compression from 'compression';
 import { GlobalExceptionFilter } from '../common/filters/global-exception.filter';
 import { Configuration } from '../config/configuration';
+import { buildCorsOptions, parseAllowedOrigins } from '../config/cors';
 
 export { GLOBAL_PREFIX };
 
@@ -28,11 +29,9 @@ export function configureApp(
     .getInstance()
     .set('trust proxy', parseTrustProxy(process.env.TRUST_PROXY));
 
-  const jsonLimit = configService.get<number>('limits.json') ?? 10 * 1024 * 1024;
-  const urlencodedLimit =
-    configService.get<number>('limits.urlencoded') ?? 10 * 1024 * 1024;
-  const allowedOrigins =
-    configService.get<string>('ALLOWED_ORIGINS')?.split(',').filter(Boolean) ?? [];
+  const limits = configService.get('limits', { infer: true });
+  const jsonLimit = limits?.json ?? 10 * 1024 * 1024;
+  const urlencodedLimit = limits?.urlencoded ?? 10 * 1024 * 1024;
 
   app.use(express.json({ limit: jsonLimit }));
   app.use(express.urlencoded({ limit: urlencodedLimit, extended: true }));
@@ -65,10 +64,10 @@ export function configureApp(
     }),
   );
 
-  app.enableCors({
-    origin: allowedOrigins.length > 0 ? allowedOrigins : true,
-    credentials: true,
-  });
+  // Deny by default in production; never reflect arbitrary origins (issue #1540).
+  app.enableCors(
+    buildCorsOptions(parseAllowedOrigins(process.env.ALLOWED_ORIGINS), process.env.NODE_ENV),
+  );
 
   // Every controller relies on this single global prefix; no @Controller() may
   // repeat it (enforced by `npm run check:controller-prefixes`).
@@ -85,8 +84,9 @@ export function configureApp(
   app.useGlobalFilters(new GlobalExceptionFilter());
   app.enableShutdownHooks();
 
-  const nodeEnv = configService.get<string>('app.nodeEnv');
-  const swaggerEnabled = configService.get<boolean>('app.swaggerEnabled');
+  const appConfig = configService.get('app', { infer: true });
+  const nodeEnv = appConfig?.nodeEnv;
+  const swaggerEnabled = appConfig?.swaggerEnabled;
   if (nodeEnv !== 'production' || swaggerEnabled) {
     const swaggerConfig = buildSwaggerConfig();
 

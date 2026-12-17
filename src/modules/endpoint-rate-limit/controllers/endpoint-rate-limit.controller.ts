@@ -17,6 +17,7 @@ import {
   HttpStatus,
   ParseUUIDPipe,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { AdminGuard } from '../../auth/guards/admin.guard';
 import { EndpointRateLimitService } from '../services/endpoint-rate-limit.service';
 import {
@@ -26,6 +27,7 @@ import {
 
 @ApiTags('endpoint rate limit')
 @ApiBearerAuth('access-token')
+@ApiTags('admin rate limits')
 @Controller('admin/rate-limits/endpoint')
 @UseGuards(AdminGuard)
 export class EndpointRateLimitController {

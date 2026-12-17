@@ -22,6 +22,9 @@ export class TicketMessageEntity {
   @Column({ type: 'text' })
   message: string;
 
+  @Column({ type: 'boolean', default: false })
+  isStaff: boolean;
+
   @CreateDateColumn()
   createdAt: Date;
 }

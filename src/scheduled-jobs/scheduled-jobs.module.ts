@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { buildRedisOptions } from '../config/redis.config';
 import { RedisModule } from '@nestjs-modules/ioredis';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Transaction } from '../transactions/transaction.entity';
@@ -14,15 +14,9 @@ import { TokensModule } from '../tokens/tokens.module';
   imports: [
     // Provides the default ioredis connection ScheduledJobsService injects (issue #1409).
     RedisModule.forRootAsync({
-      inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
+      useFactory: () => ({
         type: 'single' as const,
-        options: {
-          host: config.get<string>('redis.host'),
-          port: config.get<number>('redis.port'),
-          password: config.get<string>('redis.password'),
-          retryStrategy: (times: number) => (times >= 10 ? null : Math.min(times * 1000, 30_000)),
-        },
+        options: buildRedisOptions(),
       }),
     }),
     TypeOrmModule.forFeature([Transaction, Otp, PasswordResetToken]),

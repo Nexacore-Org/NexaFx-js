@@ -1,3 +1,4 @@
+import { AmlModule } from '../aml/aml.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Transaction } from './transaction.entity';
@@ -33,6 +34,7 @@ import { TermsModule } from '../terms/terms.module';
     FeesModule,
     UserDeactivationModule,
     TermsModule,
+    AmlModule,
   ],
   controllers: [TransactionsController],
   providers: [TransactionsService, TransactionLimitService, TransactionsGateway],
