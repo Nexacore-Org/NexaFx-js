@@ -19,6 +19,20 @@ export interface EscrowActor {
   role?: string;
 }
 
+export interface ListEscrowOptions {
+  status?: EscrowStatus;
+  role?: 'payer' | 'payee';
+  page?: number;
+  limit?: number;
+}
+
+export interface PaginatedEscrowHolds {
+  data: EscrowHold[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
 /**
  * Holds funds between two parties. Money moves only through
  * `WalletsService.adjustBalance(..., manager)` inside one database transaction,
@@ -45,7 +59,15 @@ export class EscrowService {
 
     // #1574: a frozen payer cannot move funds; the payee must exist (404 otherwise).
     await this.accountFreezeService.assertNotFrozen(payerId);
-    await this.usersService.findById(dto.payeeId);
+    const payee = await this.usersService.findById(dto.payeeId);
+    // #1727: reject payees that cannot receive funds (deactivated, closed or frozen).
+    if (payee && (payee as { isActive?: boolean }).isActive === false) {
+      throw new BadRequestException('Payee account is deactivated');
+    }
+    if (payee && (payee as { status?: string }).status === 'closed') {
+      throw new BadRequestException('Payee account is closed');
+    }
+    await this.accountFreezeService.assertNotFrozen(dto.payeeId);
 
     return withTransaction(this.dataSource, async (manager) => {
       // Throws "Insufficient balance" (400) if the payer cannot cover it.
@@ -84,12 +106,49 @@ export class EscrowService {
     });
   }
 
-  async listForUser(userId: string): Promise<EscrowHold[]> {
-    return this.holds
-      .createQueryBuilder('h')
-      .where('h.payerId = :userId OR h.payeeId = :userId', { userId })
+  /** Paginated, filterable list of holds the user is party to. */
+  async listForUser(
+    userId: string,
+    options: ListEscrowOptions = {},
+  ): Promise<PaginatedEscrowHolds> {
+    const page = Math.max(1, options.page ?? 1);
+    const limit = Math.min(100, Math.max(1, options.limit ?? 20));
+
+    const qb = this.holds.createQueryBuilder('h');
+    if (options.role === 'payer') {
+      qb.where('h.payerId = :userId', { userId });
+    } else if (options.role === 'payee') {
+      qb.where('h.payeeId = :userId', { userId });
+    } else {
+      qb.where('h.payerId = :userId OR h.payeeId = :userId', { userId });
+    }
+    if (options.status) {
+      qb.andWhere('h.status = :status', { status: options.status });
+    }
+
+    const [data, total] = await qb
       .orderBy('h.createdAt', 'DESC')
-      .getMany();
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+
+    return { data, total, page, limit };
+  }
+
+  /** Fetch a single hold, scoped to its parties or an admin. */
+  async findOneForActor(id: string, actor: EscrowActor): Promise<EscrowHold> {
+    const hold = await this.holds.findOne({ where: { id } });
+    if (!hold) {
+      throw new NotFoundException(`Escrow ${id} not found`);
+    }
+    if (
+      hold.payerId !== actor.id &&
+      hold.payeeId !== actor.id &&
+      actor.role !== 'admin'
+    ) {
+      throw new ForbiddenException('You are not a party to this escrow');
+    }
+    return hold;
   }
 
   /**
@@ -108,10 +167,14 @@ export class EscrowService {
       }
       const beneficiaryId = authorise(hold);
 
+      // #1727: a frozen beneficiary cannot receive the funds.
+      await this.accountFreezeService.assertNotFrozen(beneficiaryId);
+
+      const resolvedAt = new Date();
       const claimed = await manager.update(
         EscrowHold,
         { id, status: EscrowStatus.HELD },
-        { status: to, resolvedAt: new Date() },
+        { status: to, resolvedAt },
       );
       if (!claimed.affected) {
         throw new ConflictException(`Escrow is already ${hold.status.toLowerCase()}`);
@@ -119,7 +182,8 @@ export class EscrowService {
 
       await this.wallets.adjustBalance(beneficiaryId, hold.currency, Number(hold.amount), manager);
 
-      return { ...hold, status: to, resolvedAt: new Date() } as EscrowHold;
+      // Re-read the persisted entity so the response reflects stored values.
+      return manager.findOneOrFail(EscrowHold, { where: { id } });
     });
   }
 }
