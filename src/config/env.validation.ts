@@ -183,6 +183,9 @@ export const envSchema = z.object({
     .pipe(z.number().min(1).max(65535))
     .default(() => 6379),
   REDIS_PASSWORD: z.string().optional(),
+  REDIS_USERNAME: z.string().optional(),
+  REDIS_DB: z.string().regex(/^\d*$/).optional(),
+  REDIS_TLS: z.enum(['true', 'false']).optional(),
 
   // ============================================
   // Rate Limiting Configuration

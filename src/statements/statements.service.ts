@@ -1,5 +1,14 @@
 import { getCorrelationId } from '../common/middleware/correlation-id.storage';
-import { BadRequestException, Injectable, Optional } from '@nestjs/common';
+import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  NotFoundException,
+  Optional,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { createHash } from 'crypto';
 import { dateDiffInDays } from './date-diff';
 
 export { dateDiffInDays } from './date-diff';
@@ -29,6 +38,7 @@ export interface StatementRequest {
 
 const ASYNC_RANGE_DAYS = 31;
 const MAX_RANGE_DAYS = 366;
+const MAX_PENDING_JOBS_PER_USER = 3;
 
 function escapeHtml(value: string): string {
   return value
@@ -60,15 +70,10 @@ export class StatementsService {
     const { rangeDays } = this.parseRange(normalized.from, normalized.to);
 
     if (rangeDays > ASYNC_RANGE_DAYS) {
-      const job = this.statementsQueue
-        ? await this.statementsQueue.add('generate', {
-            ...normalized,
-            correlationId: getCorrelationId(),
-          })
-        : { id: 'statement-queued' };
+      const jobId = await this.enqueueOnce(normalized);
       return {
         status: 'queued',
-        jobId: job.id,
+        jobId,
       };
     }
 
@@ -77,6 +82,60 @@ export class StatementsService {
       return this.pdfService.generateStatementPdf(statement);
     }
     return statement;
+  }
+
+  /** Identical requests collapse onto the one job that is already in flight. */
+  private async enqueueOnce(request: StatementRequest): Promise<string> {
+    const queue = this.statementsQueue;
+    if (!queue) {
+      throw new ServiceUnavailableException(
+        'Long statements are temporarily unavailable; try a shorter range',
+      );
+    }
+    const jobId = createHash('sha256')
+      .update(
+        [
+          request.userId,
+          request.currency,
+          request.from,
+          request.to,
+          request.format ?? 'json',
+        ].join('|'),
+      )
+      .digest('hex');
+
+    const existing = await queue.getJob(jobId);
+    if (existing) {
+      const state = await existing.getState();
+      if (state !== 'completed' && state !== 'failed') return jobId;
+      // Finished jobs are retained for a while; clear it so it can run again.
+      await existing.remove();
+    }
+
+    const pending = await queue.getJobs(['waiting', 'active', 'delayed']);
+    const mine = pending.filter((job) => job?.data?.userId === request.userId);
+    if (mine.length >= MAX_PENDING_JOBS_PER_USER) {
+      throw new HttpException(
+        'Too many statements are already being generated',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    await queue.add(
+      'generate',
+      { ...request, correlationId: getCorrelationId() },
+      { jobId },
+    );
+    return jobId;
+  }
+
+  async getJobStatus(jobId: string, userId: string) {
+    const job = await this.statementsQueue?.getJob(jobId);
+    // Someone else's job looks exactly like a missing one.
+    if (!job || job.data?.userId !== userId) {
+      throw new NotFoundException('Statement job not found');
+    }
+    return { jobId, state: await job.getState() };
   }
 
   async buildStatement(request: StatementRequest): Promise<StatementView> {

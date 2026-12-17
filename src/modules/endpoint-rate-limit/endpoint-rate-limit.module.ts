@@ -1,3 +1,8 @@
+import { Module } from '@nestjs/common';
+import {
+  buildRedisOptions,
+  logRedisOutages,
+} from '../../config/redis.config';
 import { Inject, Logger, Module, OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
@@ -18,6 +23,9 @@ import { EndpointRateLimitController } from './controllers/endpoint-rate-limit.c
   providers: [
     {
       provide: ENDPOINT_RATE_LIMIT_REDIS,
+      useFactory: () => {
+        const client = new Redis(buildRedisOptions());
+        logRedisOutages(client, 'endpoint-rate-limit');
       inject: [ConfigService],
       useFactory: (config: ConfigService) => {
         const redis = config.get<{ host?: string; port?: number; password?: string }>('redis');

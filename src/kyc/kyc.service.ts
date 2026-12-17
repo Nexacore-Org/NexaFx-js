@@ -88,7 +88,7 @@ export class KycService {
     }
 
     try {
-      return await withTransaction(this.dataSource, async (manager) => {
+      const submitted = await withTransaction(this.dataSource, async (manager) => {
         const existing = await manager.findOne(KycDocument, {
           where: { userId: dto.userId, status: In(ACTIVE_STATUSES) },
         });
@@ -111,6 +111,8 @@ export class KycService {
         const doc = manager.create(KycDocument, toStore);
         return manager.save(KycDocument, doc);
       });
+      this.events.emit('kyc.submitted', { userId: dto.userId });
+      return submitted;
     } catch (err) {
       if (err instanceof DuplicateDocumentNumberError) {
         // Flag for review: the transaction has rolled back, so record it here.

@@ -37,7 +37,8 @@ export interface ScreenUserInput {
 
 export interface ScreenTransactionInput {
   userId: string;
-  transactionId: string;
+  /** null when screening happens before the transaction row exists. */
+  transactionId: string | null;
   amount: number;
   currency: string;
   counterpartyName?: string;
