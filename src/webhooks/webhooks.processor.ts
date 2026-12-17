@@ -66,6 +66,19 @@ export class WebhooksProcessor {
       return;
     }
 
+    // Terminal states must never be re-sent: a stalled job that already
+    // recorded DELIVERED/FAILED/EXPIRED must not duplicate the event.
+    if (
+      delivery.status === WebhookDeliveryStatus.DELIVERED ||
+      delivery.status === WebhookDeliveryStatus.FAILED ||
+      delivery.status === WebhookDeliveryStatus.EXPIRED
+    ) {
+      this.logger.debug(
+        `Skipping webhook delivery ${delivery.id} in terminal status ${delivery.status}`,
+      );
+      return;
+    }
+
     const endpoint = await this.endpointsRepository.findOne({
       where: { id: delivery.endpointId },
     });
@@ -73,6 +86,17 @@ export class WebhooksProcessor {
       delivery.status = WebhookDeliveryStatus.FAILED;
       delivery.errorMessage = 'Webhook endpoint not found';
       await this.deliveriesRepository.save(delivery);
+      return;
+    }
+
+    // Respect the disable control (#1447): queued jobs must not deliver to an
+    // endpoint the owner has since disabled.
+    if (endpoint.isActive === false) {
+      delivery.status = WebhookDeliveryStatus.FAILED;
+      delivery.errorMessage = 'Endpoint disabled';
+      delivery.lastAttemptAt = new Date();
+      await this.deliveriesRepository.save(delivery);
+      job.discard();
       return;
     }
 
@@ -91,9 +115,17 @@ export class WebhooksProcessor {
     delivery.lastAttemptAt = new Date();
     await this.deliveriesRepository.save(delivery);
 
+    // Derive deliveredAt from the delivery row so retries send byte-identical
+    // payloads and receivers can dedupe on the stable delivery id.
+    const deliveredAt = (
+      delivery.createdAt instanceof Date
+        ? delivery.createdAt
+        : new Date(delivery.createdAt)
+    ).toISOString();
     const body = {
+      id: delivery.id,
       event: delivery.eventName,
-      deliveredAt: new Date().toISOString(),
+      deliveredAt,
       data: delivery.requestBody,
     };
     const payload = JSON.stringify(body);
@@ -148,6 +180,9 @@ export class WebhooksProcessor {
             'X-Nexafx-Signature': signed,
             // Migration window: existing receivers still verify this header.
             'X-Nexafx-Legacy-Signature': legacySignature,
+            'X-Nexafx-Delivery-Id': delivery.id,
+            'X-Nexafx-Event': delivery.eventName,
+            'X-Nexafx-Attempt': String(delivery.attemptCount),
           },
           ...agentConfig,
           maxRedirects: 0,
@@ -216,19 +251,18 @@ export class WebhooksProcessor {
         action: deadLetter
           ? 'webhook.delivery.dead_letter'
           : 'webhook.delivery.failed',
-        entityType: 'webhook_delivery',
-        entityId: String(job.data?.deliveryId ?? job.id ?? ''),
-        after: {
+        resourceType: 'webhook_delivery',
+        resourceId: job.data?.deliveryId,
+        metadata: {
           jobId: job.id,
           attemptsMade: job.attemptsMade,
-          failedReason: error.message,
-          deadLetter,
+          error: error.message,
         },
       })
-      .catch((auditError: unknown) => {
-        this.logger.error(
-          `Failed to write webhook failure audit event: ${(auditError as Error).message}`,
-        );
-      });
+      .catch((auditError) =>
+        this.logger.warn(
+          `Failed to audit webhook job failure: ${auditError?.message ?? auditError}`,
+        ),
+      );
   }
 }
