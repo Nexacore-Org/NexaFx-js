@@ -1,62 +1,57 @@
 import {
-  ApiBearerAuth,
-  ApiCreatedResponse,
-  ApiOkResponse,
-  ApiOperation,
-  ApiTags,
-} from '@nestjs/swagger';
-import {
   Controller,
-  Delete,
   Get,
-  Inject,
-  NotFoundException,
-  Param,
   Post,
+  Delete,
+  Param,
   Query,
   UseGuards,
+  NotFoundException,
+  ConflictException,
+  ForbiddenException,
+  Req,
 } from '@nestjs/common';
-import { getQueueToken } from '@nestjs/bull';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiBearerAuth,
+  ApiParam,
+  ApiQuery,
+} from '@nestjs/swagger';
+import { InjectQueue } from '@nestjs/bull';
 import { Queue } from 'bull';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { Role } from '../auth/enums/role.enum';
-import { QUEUE_NAMES, QueueName } from './queue.constants';
+import { AuditService } from '../audit/audit.service';
+import { QUEUE_NAMES } from './queue.constants';
+import { CleanFailedDto } from './dto/clean-failed.dto';
 
-const DEFAULT_FAILED_PAGE_SIZE = 50;
-const MAX_FAILED_PAGE_SIZE = 200;
-
-function positiveInt(value: string | undefined, fallback: number, max: number): number {
-  const parsed = Number(value);
-  if (!Number.isInteger(parsed) || parsed < 1) return fallback;
-  return Math.min(parsed, max);
-}
-
-@ApiTags('queue monitor')
-@ApiBearerAuth('access-token')
+@ApiTags('queues')
+@ApiBearerAuth()
 @Controller('queues')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(Role.ADMIN)
 export class QueueMonitorController {
   constructor(
-    @Inject(getQueueToken(QUEUE_NAMES.DEFAULT))
-    private readonly defaultQueue: Queue,
-    @Inject(getQueueToken(QUEUE_NAMES.EMAIL))
-    private readonly emailQueue: Queue,
-    @Inject(getQueueToken(QUEUE_NAMES.NOTIFICATION))
+    @InjectQueue(QUEUE_NAMES.DEFAULT) private readonly defaultQueue: Queue,
+    @InjectQueue(QUEUE_NAMES.EMAIL) private readonly emailQueue: Queue,
+    @InjectQueue(QUEUE_NAMES.NOTIFICATION)
     private readonly notificationQueue: Queue,
-    @Inject(getQueueToken(QUEUE_NAMES.TRANSACTION))
+    @InjectQueue(QUEUE_NAMES.TRANSACTION)
     private readonly transactionQueue: Queue,
-    @Inject(getQueueToken(QUEUE_NAMES.WEBHOOKS))
-    private readonly webhooksQueue: Queue,
-    @Inject(getQueueToken(QUEUE_NAMES.STATEMENTS))
+    @InjectQueue(QUEUE_NAMES.WEBHOOKS) private readonly webhooksQueue: Queue,
+    @InjectQueue(QUEUE_NAMES.STATEMENTS)
     private readonly statementsQueue: Queue,
-    @Inject(getQueueToken(QUEUE_NAMES.ADMIN_EXPORTS))
+    @InjectQueue(QUEUE_NAMES.ADMIN_EXPORTS)
     private readonly adminExportsQueue: Queue,
+    private readonly auditService: AuditService,
   ) {}
 
-  private queues(): Record<QueueName, Queue> {
-    return {
+  private getQueue(name: string): Queue {
+    const queues: Record<string, Queue> = {
       [QUEUE_NAMES.DEFAULT]: this.defaultQueue,
       [QUEUE_NAMES.EMAIL]: this.emailQueue,
       [QUEUE_NAMES.NOTIFICATION]: this.notificationQueue,
@@ -65,20 +60,21 @@ export class QueueMonitorController {
       [QUEUE_NAMES.STATEMENTS]: this.statementsQueue,
       [QUEUE_NAMES.ADMIN_EXPORTS]: this.adminExportsQueue,
     };
-  }
-
-  private getQueue(name: string): Queue {
-    const queue = this.queues()[name as QueueName];
-    if (!queue) throw new NotFoundException(`Queue "${name}" not found`);
+    const queue = queues[name];
+    if (!queue) {
+      throw new NotFoundException(`Queue '${name}' not found`);
+    }
     return queue;
   }
 
-  @ApiOperation({ summary: 'Get all' })
-  @ApiOkResponse({ description: 'Success' })
   @Get()
+  @ApiOperation({ summary: 'Get counts for all queues' })
+  @ApiResponse({ status: 200, description: 'Queue statistics' })
   async getAll() {
-    const stats: Record<string, object> = {};
-    for (const [name, queue] of Object.entries(this.queues())) {
+    const names = Object.values(QUEUE_NAMES);
+    const stats: Record<string, any> = {};
+    for (const name of names) {
+      const queue = this.getQueue(name);
       const [waiting, active, completed, failed, delayed] = await Promise.all([
         queue.getWaitingCount(),
         queue.getActiveCount(),
@@ -91,61 +87,98 @@ export class QueueMonitorController {
     return stats;
   }
 
-  @ApiOperation({ summary: 'Get failed' })
-  @ApiOkResponse({ description: 'Success' })
   @Get(':name/failed')
+  @ApiOperation({ summary: 'List failed jobs for a queue' })
+  @ApiParam({ name: 'name', description: 'Queue name' })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'limit', required: false, type: Number })
+  @ApiResponse({ status: 200, description: 'Failed jobs' })
+  @ApiResponse({ status: 404, description: 'Queue not found' })
   async getFailed(
     @Param('name') name: string,
-    @Query('page') page?: string,
-    @Query('limit') limit?: string,
+    @Query('page') page = 1,
+    @Query('limit') limit = 20,
   ) {
     const queue = this.getQueue(name);
-    const pageNumber = positiveInt(page, 1, Number.MAX_SAFE_INTEGER);
-    const pageSize = positiveInt(limit, DEFAULT_FAILED_PAGE_SIZE, MAX_FAILED_PAGE_SIZE);
-    const start = (pageNumber - 1) * pageSize;
-    const [jobs, total] = await Promise.all([
-      queue.getFailed(start, start + pageSize - 1),
-      queue.getFailedCount(),
-    ]);
-    return {
-      items: jobs.map((job) => ({
-        id: job.id,
-        name: job.name,
-        failedReason: job.failedReason,
-        timestamp: job.timestamp,
-        attemptsMade: job.attemptsMade,
-        data: job.data,
-      })),
-      total,
-      page: pageNumber,
-      limit: pageSize,
-    };
+    const start = (Number(page) - 1) * Number(limit);
+    const end = start + Number(limit) - 1;
+    return queue.getFailed(start, end);
   }
 
-  @ApiOperation({ summary: 'Retry failed' })
-  @ApiCreatedResponse({ description: 'Success' })
   @Post(':name/retry/:jobId')
+  @ApiOperation({ summary: 'Retry a failed job' })
+  @ApiParam({ name: 'name', description: 'Queue name' })
+  @ApiParam({ name: 'jobId', description: 'Job id' })
+  @ApiResponse({ status: 201, description: 'Job retried' })
+  @ApiResponse({ status: 404, description: 'Queue or job not found' })
+  @ApiResponse({ status: 409, description: 'Job is not in failed state' })
+  @ApiResponse({ status: 403, description: 'Retry denied for queue' })
   async retryFailed(
     @Param('name') name: string,
     @Param('jobId') jobId: string,
+    @Req() req: any,
   ) {
-    const job = await this.getQueue(name).getJob(jobId);
+    const queue = this.getQueue(name);
+    const job = await queue.getJob(jobId);
     if (!job) {
-      throw new NotFoundException(`Job ${jobId} not found in queue "${name}"`);
+      throw new NotFoundException(`Job '${jobId}' not found in queue '${name}'`);
     }
+
+    const isFailed = await job.isFailed();
+    if (!isFailed) {
+      throw new ConflictException(
+        `Job '${jobId}' is not in failed state and cannot be retried`,
+      );
+    }
+
+    // Money-movement jobs are not idempotent; retrying them can double-apply
+    // transactions. Deny retry on the transaction queue unless the job is
+    // explicitly marked idempotent.
+    if (name === QUEUE_NAMES.TRANSACTION && !job.data?.idempotent) {
+      throw new ForbiddenException(
+        `Retry denied for non-idempotent job '${jobId}' on queue '${name}'`,
+      );
+    }
+
     await job.retry();
+
+    await this.auditService.log({
+      action: 'queue.job.retried',
+      actorId: req?.user?.id,
+      resource: 'queue',
+      resourceId: name,
+      metadata: { queue: name, jobId },
+    });
+
     return { id: job.id, retried: true };
   }
 
-  @ApiOperation({ summary: 'Clean failed' })
-  @ApiOkResponse({ description: 'Success' })
   @Delete(':name/failed')
+  @ApiOperation({ summary: 'Clean failed jobs from a queue' })
+  @ApiParam({ name: 'name', description: 'Queue name' })
+  @ApiResponse({ status: 200, description: 'Failed jobs cleaned' })
+  @ApiResponse({ status: 404, description: 'Queue not found' })
   async cleanFailed(
     @Param('name') name: string,
-    @Query('limit') limit?: string,
+    @Query() query: CleanFailedDto,
+    @Req() req: any,
   ) {
-    const maxJobs = positiveInt(limit, MAX_FAILED_PAGE_SIZE, MAX_FAILED_PAGE_SIZE);
-    const removed = await this.getQueue(name).clean(0, 'failed', maxJobs);
-    return { removed: removed.length, ids: removed.map((job) => job.id) };
+    const queue = this.getQueue(name);
+    const maxJobs = query.limit ?? 100;
+    const removed = await queue.clean(0, 'failed', maxJobs);
+
+    await this.auditService.log({
+      action: 'queue.failed.cleaned',
+      actorId: req?.user?.id,
+      resource: 'queue',
+      resourceId: name,
+      metadata: {
+        queue: name,
+        jobIds: removed.map((job) => job.id),
+        count: removed.length,
+      },
+    });
+
+    return { cleaned: removed.length, jobIds: removed.map((job) => job.id) };
   }
 }
