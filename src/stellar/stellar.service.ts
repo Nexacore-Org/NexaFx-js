@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { Cache } from 'cache-manager';
 import axios from 'axios';
+import { StrKey } from '@stellar/stellar-sdk';
 import {
   isValidStellarAccountId,
   MAX_MEMO_ID,
@@ -16,11 +17,80 @@ import {
   MEMO_HASH_HEX_LENGTH,
 } from './stellar-address.util';
 
+export type StellarNetwork = 'TESTNET' | 'PUBLIC';
+
+export const STELLAR_HORIZON_URLS: Record<StellarNetwork, string> = {
+  TESTNET: 'https://horizon-testnet.stellar.org',
+  PUBLIC: 'https://horizon.stellar.org',
+};
+
+/**
+ * Resolve the Stellar network from config, rejecting typos (e.g. `PUBLC`).
+ * Anything other than the literal `PUBLIC` is treated as non-production, so a
+ * typo must fail loudly rather than silently fall back to testnet.
+ */
+export function resolveStellarNetwork(raw: string | undefined): StellarNetwork {
+  const normalized = (raw ?? 'TESTNET').trim().toUpperCase();
+  if (normalized !== 'TESTNET' && normalized !== 'PUBLIC') {
+    throw new Error(
+      `Invalid STELLAR_NETWORK "${raw}": expected TESTNET or PUBLIC`,
+    );
+  }
+  return normalized;
+}
+
+/**
+ * Resolve the Horizon URL from config, defaulting from the network and failing
+ * when the URL and network disagree (e.g. a testnet host with PUBLIC).
+ */
+export function resolveStellarHorizonUrl(
+  rawUrl: string | undefined,
+  network: StellarNetwork,
+): string {
+  const url = (rawUrl ?? '').trim() || STELLAR_HORIZON_URLS[network];
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error(`Invalid STELLAR_HORIZON_URL "${url}": must be a valid URL`);
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new Error(
+      `Invalid STELLAR_HORIZON_URL "${url}": must use https`,
+    );
+  }
+  const host = parsed.hostname.toLowerCase();
+  const isTestnetHost = host.includes('testnet');
+  if (network === 'PUBLIC' && isTestnetHost) {
+    throw new Error(
+      `STELLAR_HORIZON_URL "${url}" points at testnet but STELLAR_NETWORK is PUBLIC`,
+    );
+  }
+  if (network === 'TESTNET' && !isTestnetHost) {
+    throw new Error(
+      `STELLAR_HORIZON_URL "${url}" does not point at testnet but STELLAR_NETWORK is TESTNET`,
+    );
+  }
+  return url;
+}
+
+/**
+ * Validate the hot-wallet signing secret as a StrKey Ed25519 seed (`S...`).
+ * The secret value is never included in the error message.
+ */
+export function assertValidHotWalletSecret(raw: string | undefined): void {
+  if (!raw || !StrKey.isValidEd25519SecretSeed(raw)) {
+    throw new Error(
+      'STELLAR_HOT_WALLET_SECRET is invalid: expected a StrKey Ed25519 secret seed (S...)',
+    );
+  }
+}
+
 @Injectable()
 export class StellarService implements OnModuleInit {
   private readonly logger = new Logger(StellarService.name);
   private readonly horizonUrl: string;
-  private readonly network: string;
+  private readonly network: StellarNetwork;
   private readonly timeoutMs = 5000;
   private feeCache: { p70Fee: number; cachedAt: number } | null = null;
   private readonly feeCacheTtlMs = 10_000;
@@ -29,16 +99,20 @@ export class StellarService implements OnModuleInit {
     private readonly config: ConfigService,
     @Inject(CACHE_MANAGER) private readonly cacheManager: Cache,
   ) {
-    this.horizonUrl = this.config.get<string>(
-      'STELLAR_HORIZON_URL',
-      'https://horizon-testnet.stellar.org',
+    this.network = resolveStellarNetwork(
+      this.config.get<string>('STELLAR_NETWORK'),
     );
-    this.network = this.config
-      .get<string>('STELLAR_NETWORK', 'TESTNET')
-      .toUpperCase();
+    this.horizonUrl = resolveStellarHorizonUrl(
+      this.config.get<string>('STELLAR_HORIZON_URL'),
+      this.network,
+    );
   }
 
   async onModuleInit(): Promise<void> {
+    assertValidHotWalletSecret(
+      this.config.get<string>('STELLAR_HOT_WALLET_SECRET'),
+    );
+
     if (
       this.network === 'PUBLIC' &&
       this.config.get<string>('NODE_ENV') !== 'production'
