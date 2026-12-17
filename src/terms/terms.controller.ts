@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import {
   Controller,
   Get,
@@ -21,6 +22,7 @@ type AuthenticatedRequest = {
   headers?: Record<string, string | undefined>;
 };
 
+@ApiTags('terms')
 @Controller('terms')
 export class TermsController {
   constructor(private readonly termsService: TermsAcceptanceService) {}

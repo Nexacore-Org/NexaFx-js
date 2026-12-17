@@ -1,18 +1,29 @@
 {
-  "moduleFileExtensions": ["js", "json", "ts"],
+  "moduleFileExtensions": [
+    "js",
+    "json",
+    "ts"
+  ],
   "rootDir": "..",
   "testRegex": ".e2e-spec.ts$",
   "transform": {
-    "^.+\\.(t|j)s$": ["ts-jest", {
-      "tsconfig": {
-        "module": "commonjs",
-        "emitDecoratorMetadata": true,
-        "experimentalDecorators": true
+    "^.+\\.(t|j)s$": [
+      "ts-jest",
+      {
+        "astTransformers": {
+          "before": [
+            "<rootDir>/swagger-transformer.js"
+          ]
+        }
       }
-    }]
+    ]
   },
-  "collectCoverageFrom": ["**/*.(t|s).ts"],
+  "collectCoverageFrom": [
+    "**/*.(t|s).ts"
+  ],
   "coverageDirectory": "../coverage",
   "testEnvironment": "node",
-  "setupFiles": ["reflect-metadata"]
+  "setupFiles": [
+    "reflect-metadata"
+  ]
 }

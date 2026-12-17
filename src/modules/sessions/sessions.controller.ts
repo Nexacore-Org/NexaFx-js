@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import {
   Controller,
   Get,
@@ -19,6 +20,7 @@ interface AuthenticatedRequest {
   user: { sub: string; sid?: string };
 }
 
+@ApiTags('sessions')
 @Controller('auth/sessions')
 @UseGuards(JwtAuthGuard)
 export class SessionsController {

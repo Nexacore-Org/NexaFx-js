@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import { BadRequestException, Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
 import { AdminRoleGuard } from '../../common/guards/admin-role.guard';
@@ -7,6 +8,7 @@ import { ReportsService } from './reports.service';
 const MAX_RANGE_MS = 366 * 86_400_000;
 
 /** Admin report routes (issue #1396). Dates must be ISO, from <= to, and at most one year apart. */
+@ApiTags('admin reports')
 @Controller('admin/reports')
 @UseGuards(JwtAuthGuard, AdminRoleGuard, IpAllowlistGuard)
 export class AdminReportsController {

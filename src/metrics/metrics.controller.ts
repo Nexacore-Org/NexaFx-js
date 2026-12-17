@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import { Controller, Get, Res, UseGuards } from '@nestjs/common';
 import { Response } from 'express';
 import { SkipThrottle } from '@nestjs/throttler';
@@ -6,6 +7,7 @@ import { IpAllowlistGuard } from '../common/guards/ip-allowlist.guard';
 import { Public } from '../auth/decorators/public.decorator';
 
 @SkipThrottle()
+@ApiTags('metrics')
 @Controller('metrics')
 export class MetricsController {
   constructor(private readonly metricsService: MetricsService) {}

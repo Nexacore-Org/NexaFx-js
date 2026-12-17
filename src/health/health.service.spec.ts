@@ -1,4 +1,4 @@
-import { of, throwError } from 'rxjs';
+import { NEVER, of, throwError } from 'rxjs';
 import { HealthService } from './health.service';
 
 describe('HealthService', () => {
@@ -24,5 +24,14 @@ describe('HealthService', () => {
     const result = await service.check();
     expect(result.status).toBe('unhealthy');
     expect(result.stellar).toBe('disconnected');
+  });
+
+  it('reports unhealthy within the timeout when Horizon hangs', async () => {
+    jest.useFakeTimers();
+    mockHttp.get.mockReturnValue(NEVER);
+    const pending = service.check();
+    await jest.advanceTimersByTimeAsync(2001);
+    await expect(pending).resolves.toMatchObject({ stellar: 'disconnected' });
+    jest.useRealTimers();
   });
 });

@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import { getCorrelationId } from '../../common/middleware/correlation-id.storage';
 import { InjectQueue } from '@nestjs/bull';
 import {
@@ -29,6 +30,7 @@ import { ExportStorageService } from './export-storage.service';
 
 @Roles(Role.ADMIN, Role.COMPLIANCE)
 @UseGuards(JwtAuthGuard, IpAllowlistGuard)
+@ApiTags('admin exports')
 @Controller('admin/exports')
 export class AdminExportsController {
   constructor(

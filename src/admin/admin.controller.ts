@@ -1,4 +1,4 @@
-import { ApiOkResponse } from '@nestjs/swagger';
+import { ApiTags, ApiOkResponse } from '@nestjs/swagger';
 import { AdminUserViewDto } from './dto/admin-user-view.dto';
 import { CacheInterceptor, CacheTTL, CacheKey } from '@nestjs/cache-manager';
 import {
@@ -50,6 +50,7 @@ function assertSafePathSegment(segment: string, paramName: string): void {
   }
 }
 
+@ApiTags('admin')
 @Controller('admin')
 export class AdminController {
   constructor(

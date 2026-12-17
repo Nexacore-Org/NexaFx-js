@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { IsOptional, IsString } from 'class-validator';
 import { PaginationDto } from '../../../common/dtos/pagination-query.dto';
@@ -22,6 +23,7 @@ class AmlAlertsQueryDto extends PaginationDto {
   status?: string;
 }
 
+@ApiTags('aml alerts')
 @Controller('admin/aml-alerts')
 @UseGuards(AdminGuard)
 export class AmlAlertsController {

@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 // Fee revenue tracking and reporting
 import { Controller, Get, Query } from '@nestjs/common';
 
@@ -8,6 +9,7 @@ interface FeeRevenueQuery {
   transactionType?: string;
 }
 
+@ApiTags('fee revenue')
 @Controller('admin/reports')
 export class FeeRevenueController {
   @Get('fee-revenue')

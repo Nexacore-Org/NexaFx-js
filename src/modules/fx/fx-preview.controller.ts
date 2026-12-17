@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import { Controller, Get, Query, Req, UseGuards, BadRequestException } from '@nestjs/common';
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
 import { FxQuoteCache } from '../../fx/fx-quote-cache';
@@ -20,6 +21,7 @@ export interface FxPreviewResponse {
  * FX rate preview — returns a locked 30-second rate quote before committing to a trade.
  * The quoteId can be passed to the FX conversion endpoint to use the locked rate.
  */
+@ApiTags('fx preview')
 @Controller('fx')
 @UseGuards(JwtAuthGuard)
 export class FxPreviewController {

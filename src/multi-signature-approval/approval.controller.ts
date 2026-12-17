@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { AdminRoleGuard } from '../common/guards/admin-role.guard';
@@ -8,6 +9,7 @@ import { CreateApprovalDto, RejectApprovalDto } from './dto/approval.dto';
 
 /** Same routes and guards as before the move out of AdminController. */
 @UseGuards(JwtAuthGuard, AdminRoleGuard, IpAllowlistGuard)
+@ApiTags('approval')
 @Controller('admin/approvals')
 export class ApprovalController {
   constructor(private readonly approvals: ApprovalService) {}

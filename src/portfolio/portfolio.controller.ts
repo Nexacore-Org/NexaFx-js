@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import {
   Controller,
   Get,
@@ -20,6 +21,7 @@ interface AuthenticatedRequest {
   };
 }
 
+@ApiTags('portfolio')
 @Controller('portfolio')
 @UseGuards(JwtAuthGuard)
 export class PortfolioController {
