@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AuthenticatedUser } from '../../auth/authenticated-user.interface';
@@ -23,8 +23,25 @@ export class EscrowController {
 
   @Get()
   @ApiOperation({ summary: 'Escrows where the caller is payer or payee' })
-  list(@CurrentUser('id') userId: string) {
-    return this.escrow.listForUser(userId);
+  list(
+    @CurrentUser('id') userId: string,
+    @Query('status') status?: string,
+    @Query('role') role?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.escrow.listForUser(userId, {
+      status,
+      role,
+      page: page ? Number(page) : undefined,
+      limit: limit ? Number(limit) : undefined,
+    });
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Get a single escrow hold (party or admin)' })
+  detail(@Param('id', new ParseUUIDPipe()) id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.escrow.findByIdForUser(id, { id: user.id, role: user.role });
   }
 
   @Post(':id/release')

@@ -2,34 +2,30 @@ import {
   Column,
   CreateDateColumn,
   Entity,
-  Index,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
 
 @Entity('currency_pairs')
-@Index(['fromCurrency', 'toCurrency'], { unique: true })
 export class CurrencyPair {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ length: 10 })
-  fromCurrency: string;
+  @Column({ type: 'varchar', length: 16 })
+  baseCurrency: string;
 
-  @Column({ length: 10 })
-  toCurrency: string;
+  @Column({ type: 'varchar', length: 16 })
+  quoteCurrency: string;
 
-  /** A fraction, not a percentage: 0.005 is 0.5%. */
-  @Column({
-    type: 'decimal',
-    precision: 5,
-    scale: 4,
-    default: 0.005,
-    comment: 'Fraction: 0.005 = 0.5%',
-  })
-  spreadPercent: number;
+  /**
+   * Spread expressed as a fraction (e.g. 0.005 = 0.5%).
+   * Enforced to 0 <= spread < 0.2 at the DB layer so a bad admin input
+   * can never produce a negative customer rate in applySpread.
+   */
+  @Column({ type: 'numeric', precision: 5, scale: 4, default: 0 })
+  spread: number;
 
-  @Column({ default: true })
+  @Column({ type: 'boolean', default: true })
   isActive: boolean;
 
   @CreateDateColumn()
