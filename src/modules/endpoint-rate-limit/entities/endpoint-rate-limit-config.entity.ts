@@ -28,6 +28,9 @@ export class EndpointRateLimitConfigEntity {
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
 
+  @Column({ type: 'boolean', default: true })
+  failOpen: boolean;
+
   @CreateDateColumn()
   createdAt: Date;
 

@@ -102,6 +102,15 @@ export class AuthService {
       },
     );
 
+    // Best effort: the referral module applies the code on its own, so a bad
+    // one can never fail a signup.
+    if (dto.referralCode) {
+      this.events.emit('auth.registered', {
+        userId: user.id,
+        referralCode: dto.referralCode,
+      });
+    }
+
     // Terms were accepted in the same transaction, so nothing is pending.
     return this.issueSession(user, context, null);
   }

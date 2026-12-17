@@ -22,7 +22,7 @@ describe('PushNotificationService', () => {
   });
 
   beforeEach(() => {
-    tokenRepo = { findOne: jest.fn(), find: jest.fn().mockResolvedValue([]), create: jest.fn(), save: jest.fn(), delete: jest.fn() } as any;
+    tokenRepo = { findOne: jest.fn(), find: jest.fn().mockResolvedValue([]), create: jest.fn(), save: jest.fn(), delete: jest.fn(), update: jest.fn() } as any;
     config = { get: jest.fn().mockReturnValue('server-key') } as any;
     http = { post: jest.fn() } as any;
     service = new PushNotificationService(tokenRepo as any, config as any, http as any);

@@ -90,6 +90,7 @@ import { ActivityFeedModule } from './activity-feed/activity-feed.module';
 import { NotificationPreferencesModule } from './notification-preferences/notification-preferences.module';
 import { NotificationsModule as ConsolidatedNotificationsModule } from './notifications/notifications.module';
 import { ReferralModule } from './referral/referral.module';
+import { RetentionModule } from './retention/retention.module';
 import { FeeRevenueModule } from './reports/fee-revenue.module';
 import { AmlModule } from './aml/aml.module';
 import { SupportTicketsModule } from './modules/support-tickets/support-tickets.module';
@@ -282,6 +283,7 @@ async function createCacheOptions(configService: ConfigService<Configuration>) {
     NotificationPreferencesModule,
     ConsolidatedNotificationsModule,
     ReferralModule,
+    RetentionModule,
     FeeRevenueModule,
     AmlModule,
     AdminModule,

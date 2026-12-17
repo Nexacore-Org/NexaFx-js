@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Inject, Logger, Module, OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -21,11 +21,15 @@ import { EndpointRateLimitController } from './controllers/endpoint-rate-limit.c
       inject: [ConfigService],
       useFactory: (config: ConfigService) => {
         const redis = config.get<{ host?: string; port?: number; password?: string }>('redis');
-        return new Redis({
+        const client = new Redis({
           host: redis?.host ?? 'localhost',
           port: redis?.port ?? 6379,
           password: redis?.password,
         });
+        // Without a listener an ioredis 'error' event crashes the process.
+        const logger = new Logger('EndpointRateLimitRedis');
+        client.on('error', (err) => logger.warn(`Redis error: ${err.message}`));
+        return client;
       },
     },
     EndpointRateLimitService,
@@ -33,4 +37,12 @@ import { EndpointRateLimitController } from './controllers/endpoint-rate-limit.c
   ],
   exports: [EndpointRateLimitService, EndpointRateLimitGuard],
 })
-export class EndpointRateLimitModule {}
+export class EndpointRateLimitModule implements OnApplicationShutdown {
+  constructor(
+    @Inject(ENDPOINT_RATE_LIMIT_REDIS) private readonly redis: Redis,
+  ) {}
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.redis.quit().catch(() => undefined);
+  }
+}
