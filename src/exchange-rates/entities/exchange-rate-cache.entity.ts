@@ -27,4 +27,13 @@ export class ExchangeRateCacheEntity {
 
   @Column({ type: 'timestamp' })
   expiresAt: Date;
+
+  /**
+   * Marks a row that is being served as a fallback after its expiry
+   * (e.g. when the upstream provider is unavailable). Consumers must
+   * treat these rows as stale and refuse them for conversions beyond
+   * the configured max-stale window.
+   */
+  @Column({ type: 'boolean', default: false })
+  stale: boolean;
 }

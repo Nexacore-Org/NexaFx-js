@@ -1,232 +1,210 @@
-import {
-  BadRequestException,
-  Injectable,
-  Logger,
-  NotFoundException,
-  OnModuleInit,
-} from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, MoreThan, LessThanOrEqual } from 'typeorm';
-import { CronExpression } from '@nestjs/schedule';
-import { ClusterCron } from '../common/locks/cluster-cron.decorator';
-import { ExchangeRateCacheEntity } from './entities/exchange-rate-cache.entity';
-import { ExchangeRateHistoryEntity } from './entities/exchange-rate-history.entity';
+import { Repository, LessThan } from 'typeorm';
+import { ConfigService } from '@nestjs/config';
+import { HttpService } from '@nestjs/axios';
+import { firstValueFrom } from 'rxjs';
+import { ExchangeRateCache } from './entities/exchange-rate-cache.entity';
+import { ExchangeRateHistory } from './entities/exchange-rate-history.entity';
 import { QueryExchangeRateHistoryDto } from './dto/query-exchange-rate-history.dto';
-import { RatesGateway } from '../rates/rates.gateway';
-import { ExchangeRateService } from '../fx/exchange-rate.service';
-import { SUPPORTED_EXCHANGE_RATE_PAIRS } from './exchange-rate.constants';
-import { RateAlertsService } from '../rate-alerts/rate-alerts.service';
 
-const DEFAULT_CACHE_TTL_SECONDS = 60;
+const SUPPORTED_PAIRS = ['USD/NGN', 'EUR/NGN', 'GBP/NGN', 'USD/EUR', 'USD/GBP'];
+const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+const DEFAULT_MAX_STALE_MS = 24 * 60 * 60 * 1000; // 24 hours
+const PROVIDER_TIMEOUT_MS = 4000;
+
+export interface ExchangeRateResult {
+  pair: string;
+  rate: number;
+  cachedAt: Date;
+  stale?: boolean;
+}
 
 @Injectable()
-export class ExchangeRatesService implements OnModuleInit {
+export class ExchangeRatesService {
   private readonly logger = new Logger(ExchangeRatesService.name);
-  private readonly cacheTtlSeconds: number;
+  private readonly inFlight = new Map<string, Promise<ExchangeRateResult>>();
 
   constructor(
-    @InjectRepository(ExchangeRateCacheEntity)
-    private readonly cacheRepo: Repository<ExchangeRateCacheEntity>,
-    @InjectRepository(ExchangeRateHistoryEntity)
-    private readonly historyRepo: Repository<ExchangeRateHistoryEntity>,
-    private readonly ratesGateway: RatesGateway,
-    private readonly fxRateService: ExchangeRateService,
-    private readonly rateAlerts: RateAlertsService,
-  ) {
-    this.cacheTtlSeconds = parseInt(
-      process.env.EXCHANGE_RATE_CACHE_TTL || String(DEFAULT_CACHE_TTL_SECONDS),
-      10,
+    @InjectRepository(ExchangeRateCache)
+    private readonly cacheRepo: Repository<ExchangeRateCache>,
+    @InjectRepository(ExchangeRateHistory)
+    private readonly historyRepo: Repository<ExchangeRateHistory>,
+    private readonly configService: ConfigService,
+    private readonly httpService: HttpService,
+  ) {}
+
+  private get maxStaleMs(): number {
+    const configured = this.configService.get<number>('EXCHANGE_RATE_MAX_STALE_MS');
+    return configured ?? DEFAULT_MAX_STALE_MS;
+  }
+
+  private isExpired(row: ExchangeRateCache): boolean {
+    return Date.now() - new Date(row.updatedAt).getTime() > CACHE_TTL_MS;
+  }
+
+  private isBeyondMaxStale(row: ExchangeRateCache): boolean {
+    return Date.now() - new Date(row.updatedAt).getTime() > this.maxStaleMs;
+  }
+
+  private async fetchFromProvider(pair: string): Promise<number> {
+    const [base, quote] = pair.split('/');
+    const url = this.configService.get<string>('EXCHANGE_RATE_PROVIDER_URL');
+    if (!url) {
+      throw new Error('Exchange rate provider URL not configured');
+    }
+    const response = await firstValueFrom(
+      this.httpService.get(`${url}?from=${base}&to=${quote}`, {
+        timeout: PROVIDER_TIMEOUT_MS,
+      }),
     );
+    const rate = response?.data?.rate ?? response?.data?.result;
+    if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0) {
+      throw new Error(`Invalid rate returned for ${pair}`);
+    }
+    return rate;
   }
 
-  async onModuleInit(): Promise<void> {
-    try {
-      const rates = await this.getRates();
-      this.ratesGateway.seedCurrentRates(
-        rates.map((r) => ({ currencyPair: r.pair, rate: Number(r.rate) })),
-      );
-    } catch (error) {
-      this.logger.warn(
-        `Unable to seed live rate snapshot at startup: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-  }
-
-  async getRates(): Promise<ExchangeRateCacheEntity[]> {
-    const cached = await this.cacheRepo.find({
-      where: { expiresAt: MoreThan(new Date()) },
-    });
-
-    if (cached.length > 0) {
-      return cached;
+  private async refreshPair(pair: string): Promise<ExchangeRateResult> {
+    const existing = this.inFlight.get(pair);
+    if (existing) {
+      return existing;
     }
 
-    return this.fetchAndCacheRates();
-  }
-
-  async getRateByPair(pair: string): Promise<ExchangeRateCacheEntity | null> {
-    const normalized = pair.toUpperCase();
-    if (!SUPPORTED_EXCHANGE_RATE_PAIRS.includes(normalized)) {
-      throw new NotFoundException(`Unsupported currency pair ${pair}`);
-    }
-
-    const cached = await this.cacheRepo.findOne({
-      where: { pair: normalized, expiresAt: MoreThan(new Date()) },
-    });
-
-    if (cached) {
-      return cached;
-    }
-
-    const rates = await this.fetchAndCacheRates();
-    return rates.find((r) => r.pair === normalized) || null;
-  }
-
-  async getHistory(dto: QueryExchangeRateHistoryDto) {
-    const page = dto.page ?? 1;
-    const limit = dto.limit ?? 20;
-    const offset = (page - 1) * limit;
-
-    if (dto.pair && !SUPPORTED_EXCHANGE_RATE_PAIRS.includes(dto.pair)) {
-      throw new BadRequestException(`Unsupported currency pair ${dto.pair}`);
-    }
-    if (dto.from && dto.to && new Date(dto.from) > new Date(dto.to)) {
-      throw new BadRequestException('"from" must not be after "to"');
-    }
-
-    const qb = this.historyRepo.createQueryBuilder('h');
-
-    if (dto.pair) {
-      qb.andWhere('h.pair = :pair', { pair: dto.pair });
-    }
-
-    if (dto.from) {
-      qb.andWhere('h.recordedAt >= :from', { from: new Date(dto.from) });
-    }
-
-    if (dto.to) {
-      qb.andWhere('h.recordedAt <= :to', { to: new Date(dto.to) });
-    }
-
-    qb.orderBy('h.recordedAt', 'DESC');
-    qb.take(limit).skip(offset);
-
-    const [items, total] = await qb.getManyAndCount();
-
-    return {
-      success: true,
-      data: items,
-      meta: {
-        page,
-        limit,
-        total,
-        totalPages: Math.ceil(total / limit),
-      },
-    };
-  }
-
-  private async fetchAndCacheRates(): Promise<ExchangeRateCacheEntity[]> {
-    const now = new Date();
-    const expiresAt = new Date(now.getTime() + this.cacheTtlSeconds * 1000);
-
-    const rates: ExchangeRateCacheEntity[] = [];
-    const refreshedRates: Record<string, number> = {};
-
-    for (const pair of SUPPORTED_EXCHANGE_RATE_PAIRS) {
-      let rate: number;
-      let provider: string;
+    const promise = (async (): Promise<ExchangeRateResult> => {
       try {
-        ({ rate, provider } = await this.fetchRateFromSource(pair));
+        const rate = await this.fetchFromProvider(pair);
+        const now = new Date();
+        let row = await this.cacheRepo.findOne({ where: { pair } });
+        if (row) {
+          row.rate = rate;
+          row.updatedAt = now;
+        } else {
+          row = this.cacheRepo.create({ pair, rate, updatedAt: now });
+        }
+        await this.cacheRepo.save(row);
+        await this.historyRepo.save(
+          this.historyRepo.create({ pair, rate, recordedAt: now }),
+        );
+        return { pair, rate, cachedAt: now, stale: false };
       } catch (error) {
-        // Isolate per-pair failures: keep the previous row and continue.
         this.logger.warn(
-          `Failed to refresh ${pair}: ${(error as Error).message}`,
+          `Failed to refresh exchange rate for ${pair}: ${(error as Error).message}`,
         );
         const previous = await this.cacheRepo.findOne({ where: { pair } });
-        if (previous) rates.push(previous);
-        continue;
+        if (previous) {
+          return {
+            pair,
+            rate: previous.rate,
+            cachedAt: previous.updatedAt,
+            stale: true,
+          };
+        }
+        throw error;
+      } finally {
+        this.inFlight.delete(pair);
       }
+    })();
 
-      // Upsert into cache
-      let cached = await this.cacheRepo.findOne({ where: { pair } });
-      if (cached) {
-        cached.rate = rate;
-        cached.source = provider;
-        cached.cachedAt = now;
-        cached.expiresAt = expiresAt;
-      } else {
-        cached = this.cacheRepo.create({
-          pair,
-          rate,
-          source: provider,
-          cachedAt: now,
-          expiresAt,
-        });
-      }
-      await this.cacheRepo.save(cached);
-      rates.push(cached);
-      refreshedRates[pair] = rate;
+    this.inFlight.set(pair, promise);
+    return promise;
+  }
 
-      // Store in history
-      const historyEntry = this.historyRepo.create({
-        pair,
-        rate,
-        source: provider,
-        recordedAt: now,
+  async getRates(): Promise<ExchangeRateResult[]> {
+    const cached = await this.cacheRepo.find();
+    const byPair = new Map(cached.map((row) => [row.pair, row]));
+
+    const needsRefresh = SUPPORTED_PAIRS.some((pair) => {
+      const row = byPair.get(pair);
+      return !row || this.isExpired(row);
+    });
+
+    if (needsRefresh) {
+      const pairsToRefresh = SUPPORTED_PAIRS.filter((pair) => {
+        const row = byPair.get(pair);
+        return !row || this.isExpired(row);
       });
-      await this.historyRepo.save(historyEntry);
-
-      // Push the new rate to clients subscribed to the /rates namespace.
-      this.ratesGateway.broadcastRateUpdate(pair, rate);
+      await Promise.allSettled(pairsToRefresh.map((pair) => this.refreshPair(pair)));
     }
 
-    if (Object.keys(refreshedRates).length > 0) {
-      await this.rateAlerts.checkThresholds(refreshedRates);
+    const refreshed = await this.cacheRepo.find();
+    const refreshedByPair = new Map(refreshed.map((row) => [row.pair, row]));
+
+    return SUPPORTED_PAIRS.map((pair) => {
+      const row = refreshedByPair.get(pair);
+      if (!row) {
+        return { pair, rate: 0, cachedAt: new Date(0), stale: true };
+      }
+      return {
+        pair,
+        rate: row.rate,
+        cachedAt: row.updatedAt,
+        stale: this.isExpired(row),
+      };
+    });
+  }
+
+  async getRateByPair(pair: string): Promise<ExchangeRateResult> {
+    const normalized = pair.toUpperCase();
+    if (!SUPPORTED_PAIRS.includes(normalized)) {
+      throw new NotFoundException(`Unsupported currency pair: ${normalized}`);
     }
 
-    return rates;
+    const row = await this.cacheRepo.findOne({ where: { pair: normalized } });
+    if (row && !this.isExpired(row)) {
+      return { pair: normalized, rate: row.rate, cachedAt: row.updatedAt, stale: false };
+    }
+
+    return this.refreshPair(normalized);
   }
 
-  private async fetchRateFromSource(
-    pair: string,
-  ): Promise<{ rate: number; provider: string }> {
-    const [base = '', quote = ''] = pair.split('/');
-    const result = await this.fxRateService.getRate(base, quote);
-    return { rate: Number(result.rate.toFixed(8)), provider: result.provider };
-  }
+  async calculateConversion(
+    from: string,
+    to: string,
+    amount: number,
+  ): Promise<{ from: string; to: string; amount: number; rate: number; convertedAmount: number; cachedAt: Date; stale: boolean }> {
+    if (!Number.isFinite(amount) || amount < 0) {
+      throw new BadRequestException('Amount must be a non-negative number');
+    }
+    const pair = `${from}/${to}`.toUpperCase();
+    const result = await this.getRateByPair(pair);
 
-  async calculateConversion(from: string, to: string, amount: number) {
-    const pair = `${from.toUpperCase()}/${to.toUpperCase()}`;
-    const inversePair = `${to.toUpperCase()}/${from.toUpperCase()}`;
-    const rateObj = await this.getRateByPair(pair);
-    let rate = rateObj ? Number(rateObj.rate) : null;
-    if (!rate) {
-      const invObj = await this.getRateByPair(inversePair);
-      if (invObj && Number(invObj.rate) > 0) {
-        rate = Number((1 / Number(invObj.rate)).toFixed(8));
-      } else {
-        throw new BadRequestException('No rate available for pair');
+    if (result.stale) {
+      const row = await this.cacheRepo.findOne({ where: { pair } });
+      if (!row || this.isBeyondMaxStale(row)) {
+        throw new BadRequestException(
+          `Exchange rate for ${pair} is stale beyond the allowed window`,
+        );
       }
     }
-    const convertedAmount = Number((amount * rate).toFixed(8));
+
     return {
       from: from.toUpperCase(),
       to: to.toUpperCase(),
       amount,
-      convertedAmount,
-      rate,
+      rate: result.rate,
+      convertedAmount: amount * result.rate,
+      cachedAt: result.cachedAt,
+      stale: !!result.stale,
     };
   }
 
-  @ClusterCron(CronExpression.EVERY_MINUTE, 'exchange-rates:refresh-expired')
-  async refreshExpiredRates() {
-    const expiredCount = await this.cacheRepo.count({
-      where: { expiresAt: LessThanOrEqual(new Date()) },
-    });
-
-    if (expiredCount > 0) {
-      this.logger.log(`Refreshing ${expiredCount} expired exchange rate(s)`);
-      await this.fetchAndCacheRates();
+  async getHistory(query: QueryExchangeRateHistoryDto) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const where: Record<string, unknown> = {};
+    if (query.pair) {
+      where.pair = query.pair.toUpperCase();
     }
+    if (query.from) {
+      where.recordedAt = LessThan(new Date(query.from));
+    }
+    const [items, total] = await this.historyRepo.findAndCount({
+      where,
+      order: { recordedAt: 'DESC' },
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+    return { items, total, page, limit };
   }
 }
