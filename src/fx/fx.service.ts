@@ -29,6 +29,16 @@ export interface ExecuteTradeDto {
   quoteId?: string;
 }
 
+export interface FxQuote {
+  fromCurrency: string;
+  toCurrency: string;
+  fromAmount: number;
+  marketRate: number;
+  spread: number;
+  rate: number;
+  toAmount: number;
+}
+
 @Injectable()
 export class FxService {
   constructor(
@@ -50,6 +60,53 @@ export class FxService {
     }
   }
 
+  /**
+   * Single pricing entry point for every FX/swap surface: market rate, the
+   * admin-configured pair spread (`currency_pairs.spreadPercent`, set through
+   * `PATCH /admin/spreads`, issue #1520) and the resulting `toAmount`.
+   * A pair without a row is priced at the market rate.
+   */
+  async quote(from: string, to: string, amount: number): Promise<FxQuote> {
+    if (from === to) {
+      throw new BadRequestException('fromCurrency and toCurrency must differ');
+    }
+    const rateResult = await this.rateService.getRate(from, to);
+    const marketRate = rateResult.rate;
+    const spread = await this.getSpread(from, to);
+    const rate = Number((marketRate * (1 - spread)).toFixed(8));
+    const toAmount = parseFloat((amount * rate).toFixed(8));
+    return {
+      fromCurrency: from,
+      toCurrency: to,
+      fromAmount: amount,
+      marketRate,
+      spread,
+      rate,
+      toAmount,
+    };
+  }
+
+  /**
+   * Customers get the market rate minus the configured spread for the pair
+   * (`currency_pairs.spreadPercent`, set through `PATCH /admin/spreads`, issue #1520).
+   * A pair without a row is priced at the market rate.
+   */
+  private async getSpread(from: string, to: string): Promise<number> {
+    if (!this.pairRepo) return 0;
+    const pair = await this.pairRepo.findOne({
+      where: { fromCurrency: from.toUpperCase(), toCurrency: to.toUpperCase() },
+    });
+    if (!pair) return 0;
+    // A fraction: 0.005 is 0.5%. Anything outside [0, 1) would zero or invert
+    // the rate, so refuse to price rather than guess.
+    const spread = Number(pair.spreadPercent);
+    if (!Number.isFinite(spread) || spread < 0 || spread >= 1) {
+      this.logger.error(`Invalid spread ${pair.spreadPercent} for ${from}/${to}`);
+      throw new UnprocessableEntityException('This pair cannot be priced');
+    }
+    return spread;
+  }
+
   async executeTrade(dto: ExecuteTradeDto): Promise<FxTrade> {
     if (dto.fromAmount <= 0) {
       throw new BadRequestException('fromAmount must be greater than zero');
@@ -61,6 +118,7 @@ export class FxService {
     await this.accountFreezeService.assertNotFrozen(dto.userId);
 
     let rate: number;
+    let toAmount: number;
     if (dto.quoteId) {
       // Single-use, bound to this user/pair/amount; invalid quotes are a 400,
       // not a silent switch to the live rate.
@@ -71,14 +129,12 @@ export class FxService {
         fromAmount: dto.fromAmount,
       });
       rate = quote.rate;
+      toAmount = parseFloat((dto.fromAmount * rate).toFixed(8));
     } else {
-      const rateResult = await this.rateService.getRate(
-        dto.fromCurrency,
-        dto.toCurrency,
-      );
-      rate = await this.applySpread(rateResult.rate, dto.fromCurrency, dto.toCurrency);
+      const quote = await this.quote(dto.fromCurrency, dto.toCurrency, dto.fromAmount);
+      rate = quote.rate;
+      toAmount = quote.toAmount;
     }
-    const toAmount = parseFloat((dto.fromAmount * rate).toFixed(8));
     // Checked before any wallet is touched.
     if (!(rate > 0) || !Number.isFinite(toAmount) || !(toAmount > 0)) {
       throw new UnprocessableEntityException('This trade cannot be priced');
@@ -100,27 +156,6 @@ export class FxService {
       this.volumeTracker.set(pairKey, (this.volumeTracker.get(pairKey) || 0) + dto.fromAmount);
       return manager.save(FxTrade, trade);
     });
-  }
-
-  /**
-   * Customers get the market rate minus the configured spread for the pair
-   * (`currency_pairs.spreadPercent`, set through `PATCH /admin/spreads`, issue #1520).
-   * A pair without a row is priced at the market rate.
-   */
-  private async applySpread(marketRate: number, from: string, to: string): Promise<number> {
-    if (!this.pairRepo) return marketRate;
-    const pair = await this.pairRepo.findOne({
-      where: { fromCurrency: from.toUpperCase(), toCurrency: to.toUpperCase() },
-    });
-    if (!pair) return marketRate;
-    // A fraction: 0.005 is 0.5%. Anything outside [0, 1) would zero or invert
-    // the rate, so refuse to price rather than guess.
-    const spread = Number(pair.spreadPercent);
-    if (!Number.isFinite(spread) || spread < 0 || spread >= 1) {
-      this.logger.error(`Invalid spread ${pair.spreadPercent} for ${from}/${to}`);
-      throw new UnprocessableEntityException('This pair cannot be priced');
-    }
-    return Number((marketRate * (1 - spread)).toFixed(8));
   }
 
   async reverseTrade(id: string, userId: string): Promise<FxTrade> {
