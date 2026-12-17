@@ -8,6 +8,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, MoreThan, LessThanOrEqual } from 'typeorm';
 import { CronExpression } from '@nestjs/schedule';
+import Big from 'big.js';
 import { ClusterCron } from '../common/locks/cluster-cron.decorator';
 import { ExchangeRateCacheEntity } from './entities/exchange-rate-cache.entity';
 import { ExchangeRateHistoryEntity } from './entities/exchange-rate-history.entity';
@@ -196,25 +197,37 @@ export class ExchangeRatesService implements OnModuleInit {
   }
 
   async calculateConversion(from: string, to: string, amount: number) {
-    const pair = `${from.toUpperCase()}/${to.toUpperCase()}`;
-    const inversePair = `${to.toUpperCase()}/${from.toUpperCase()}`;
-    const rateObj = await this.getRateByPair(pair);
-    let rate = rateObj ? Number(rateObj.rate) : null;
-    if (!rate) {
-      const invObj = await this.getRateByPair(inversePair);
-      if (invObj && Number(invObj.rate) > 0) {
-        rate = Number((1 / Number(invObj.rate)).toFixed(8));
-      } else {
-        throw new BadRequestException('No rate available for pair');
-      }
+    const fromCode = from.toUpperCase();
+    const toCode = to.toUpperCase();
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new BadRequestException('Amount must be a positive number');
     }
-    const convertedAmount = Number((amount * rate).toFixed(8));
+
+    let rate: Big;
+    try {
+      const result = await this.fxRateService.getRate(fromCode, toCode);
+      rate = new Big(result.rate.toString());
+    } catch (error) {
+      throw new BadRequestException(
+        `No rate available for pair ${fromCode}/${toCode}`,
+      );
+    }
+
+    if (!rate.gt(0)) {
+      throw new BadRequestException('No rate available for pair');
+    }
+
+    const convertedAmount = new Big(amount.toString())
+      .times(rate)
+      .toFixed(8);
+
     return {
-      from: from.toUpperCase(),
-      to: to.toUpperCase(),
+      from: fromCode,
+      to: toCode,
       amount,
-      convertedAmount,
-      rate,
+      convertedAmount: Number(convertedAmount),
+      rate: Number(rate.toFixed(8)),
     };
   }
 

@@ -5,3 +5,10 @@ export const SUPPORTED_EXCHANGE_RATE_PAIRS: string[] = [
   'EUR/NGN',
   'GBP/NGN',
 ];
+
+export const SUPPORTED_EXCHANGE_RATE_CURRENCIES: string[] = [
+  'USD',
+  'NGN',
+  'EUR',
+  'GBP',
+];
