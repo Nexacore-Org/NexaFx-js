@@ -11,6 +11,9 @@ response; list/get never return it. Treat it like a password.
 | `X-Nexafx-Timestamp` | Unix time in milliseconds when the request was signed |
 | `X-Nexafx-Signature` | `hex(HMAC-SHA256(secret, timestamp + "." + rawBody))` |
 | `X-Nexafx-Legacy-Signature` | `hex(HMAC-SHA256(secret, rawBody))` (migration window only) |
+| `X-Nexafx-Delivery-Id` | Stable id of the delivery row; identical across retries |
+| `X-Nexafx-Event` | Event name (e.g. `transfer.completed`) |
+| `X-Nexafx-Attempt` | 1-based attempt number for this delivery |
 
 `X-Nexafx-Signature` is the authoritative header. The legacy header lets
 existing receivers keep verifying during the migration; new receivers should
@@ -44,6 +47,29 @@ function verify(rawBody, headers, secret) {
 
 Reject stale timestamps (the example uses five minutes) to prevent replay of a
 captured delivery. Return a non-2xx response quickly if verification fails.
+
+## Deduplicating retries
+
+Deliveries are at-least-once: a retry can re-send an event the receiver already
+processed. Every request carries a stable `X-Nexafx-Delivery-Id` header (also
+repeated as `id` in the JSON body), and the signed body is byte-stable across
+attempts, so receivers can dedupe on it:
+
+```js
+const seen = new Set(); // use a durable store in production
+
+function handle(rawBody, headers) {
+  const deliveryId = headers['x-nexafx-delivery-id'];
+  if (!deliveryId) return respond(400);
+  if (seen.has(deliveryId)) return respond(200); // already processed
+  // process the event, then record the id
+  seen.add(deliveryId);
+  return respond(200);
+}
+```
+
+Record the id only after the event has been processed successfully so a crash
+mid-processing still allows the retry to be handled.
 
 ## Transport hardening
 

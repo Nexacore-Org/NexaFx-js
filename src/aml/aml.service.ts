@@ -139,7 +139,20 @@ export class AmlService {
       riskScore,
       metadata,
     });
-    const saved = await this.alertRepo.save(alert);
+    let saved: AmlAlert;
+    try {
+      saved = await this.alertRepo.save(alert);
+    } catch (err: any) {
+      // Race-safe: the partial unique index on (userId, ruleTriggered) WHERE
+      // status = 'open' rejects concurrent inserts. Return the winning row.
+      if (err?.code === '23505' || err?.driverError?.code === '23505') {
+        const winner = await this.alertRepo.findOne({
+          where: { userId, ruleTriggered, reviewedAt: IsNull() },
+        });
+        if (winner) return winner;
+      }
+      throw err;
+    }
     this.events.emit('aml.alert.created', saved);
     if (riskScore >= 50) {
       this.events.emit(DomainEvent.ADMIN_AML_FLAG, {

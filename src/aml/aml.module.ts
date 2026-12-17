@@ -7,6 +7,7 @@ import { AmlService } from './aml.service';
 import { AmlScreeningService } from './aml-screening.service';
 import { AmlMonitoringListener } from './aml-monitoring.listener';
 import { AmlController } from './aml.controller';
+import { AmlAlertsController } from './aml-alerts.controller';
 import { Transaction } from '../transactions/transaction.entity';
 import { AuditModule } from '../audit/audit.module';
 import { ExchangeRatesModule } from '../exchange-rates/exchange-rates.module';
@@ -28,7 +29,7 @@ import { UsersModule } from '../users/users.module';
     ExchangeRatesModule,
     UsersModule,
   ],
-  controllers: [AmlController],
+  controllers: [AmlController, AmlAlertsController],
   providers: [
     AmlService,
     AmlScreeningService,

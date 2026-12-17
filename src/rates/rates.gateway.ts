@@ -1,118 +1,160 @@
+import { Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
-  WebSocketGateway,
-  WebSocketServer,
-  SubscribeMessage,
+  ConnectedSocket,
+  MessageBody,
   OnGatewayConnection,
   OnGatewayDisconnect,
+  SubscribeMessage,
+  WebSocketGateway,
+  WebSocketServer,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
-import { Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { wsAllowRequest, wsCorsOptions } from '../config/ws-cors';
+import { RedisService } from '../redis/redis.service';
 
-interface BufferedEvent {
-  timestamp: number;
+export interface RateUpdateEvent {
   currencyPair: string;
   rate: number;
+  timestamp: number;
 }
 
-const DEFAULT_REPLAY_WINDOW_MS = 5 * 60 * 1000;
-const REPLAY_INTERVAL_MS = 5000;
-const MAX_CONNECTIONS_PER_IP = 20;
+const SNAPSHOT_KEY = 'rates:gateway:snapshot';
+const REPLAY_KEY = 'rates:gateway:replay';
+const MAX_REPLAY_EVENTS = 100;
+const MAX_REPLAY_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+export interface RatesStore {
+  getSnapshot(): Promise<Record<string, number>>;
+  setSnapshot(snapshot: Record<string, number>): Promise<void>;
+  getReplay(since: number): Promise<RateUpdateEvent[]>;
+  pushReplay(event: RateUpdateEvent): Promise<void>;
+}
+
+export class InMemoryRatesStore implements RatesStore {
+  private snapshot: Record<string, number> = {};
+  private replay: RateUpdateEvent[] = [];
+
+  async getSnapshot(): Promise<Record<string, number>> {
+    return { ...this.snapshot };
+  }
+
+  async setSnapshot(snapshot: Record<string, number>): Promise<void> {
+    this.snapshot = { ...snapshot };
+  }
+
+  async getReplay(since: number): Promise<RateUpdateEvent[]> {
+    return this.replay.filter((e) => e.timestamp > since);
+  }
+
+  async pushReplay(event: RateUpdateEvent): Promise<void> {
+    this.replay.push(event);
+    if (this.replay.length > MAX_REPLAY_EVENTS) {
+      this.replay = this.replay.slice(-MAX_REPLAY_EVENTS);
+    }
+  }
+}
+
+export class RedisRatesStore implements RatesStore {
+  constructor(private readonly redis: RedisService) {}
+
+  async getSnapshot(): Promise<Record<string, number>> {
+    const raw = await this.redis.get(SNAPSHOT_KEY);
+    return raw ? JSON.parse(raw) : {};
+  }
+
+  async setSnapshot(snapshot: Record<string, number>): Promise<void> {
+    await this.redis.set(SNAPSHOT_KEY, JSON.stringify(snapshot));
+  }
+
+  async getReplay(since: number): Promise<RateUpdateEvent[]> {
+    const raw = await this.redis.lrange(REPLAY_KEY, 0, MAX_REPLAY_EVENTS - 1);
+    return raw
+      .map((item) => JSON.parse(item) as RateUpdateEvent)
+      .filter((e) => e.timestamp > since);
+  }
+
+  async pushReplay(event: RateUpdateEvent): Promise<void> {
+    await this.redis.lpush(REPLAY_KEY, JSON.stringify(event));
+    await this.redis.ltrim(REPLAY_KEY, 0, MAX_REPLAY_EVENTS - 1);
+  }
+}
 
 @WebSocketGateway({
   namespace: '/rates',
-  cors: wsCorsOptions,
-  allowRequest: wsAllowRequest,
+  cors: {
+    origin: (origin, callback) => {
+      const allowed = (process.env.RATES_CORS_ORIGINS ?? '')
+        .split(',')
+        .map((o) => o.trim())
+        .filter(Boolean);
+      if (!origin || allowed.length === 0 || allowed.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error('Origin not allowed'));
+      }
+    },
+    credentials: true,
+  },
 })
-@Injectable()
 export class RatesGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
-  server!: Server;
+  server: Server;
 
   private readonly logger = new Logger(RatesGateway.name);
-  private eventBuffer: BufferedEvent[] = [];
-  private currentRates: Map<string, number> = new Map();
-  private readonly maxBufferSize = 1000;
-  private readonly lastReplayAt = new Map<string, number>();
-  private readonly connectionsByIp = new Map<string, Set<string>>();
+  private readonly store: RatesStore;
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly redisService: RedisService,
+  ) {
+    this.store = new RedisRatesStore(this.redisService);
+  }
 
-  handleConnection(client: Socket): void {
-    const clientId = client.id;
-    const ip = client.handshake?.address;
-    if (ip) {
-      const open = this.connectionsByIp.get(ip) ?? new Set<string>();
-      if (open.size >= MAX_CONNECTIONS_PER_IP) {
-        client.disconnect(true);
-        return;
-      }
-      this.connectionsByIp.set(ip, open.add(clientId));
+  async handleConnection(client: Socket): Promise<void> {
+    try {
+      const snapshot = await this.store.getSnapshot();
+      client.emit('rates.current', snapshot);
+    } catch (err) {
+      this.logger.error(`Failed to send current rates: ${(err as Error).message}`);
     }
-    this.logger.log(`Client connected: ${clientId}`);
-
-    const currentRates = Array.from(this.currentRates.entries()).map(([currencyPair, rate]) => ({
-      currencyPair, rate, timestamp: Date.now(),
-    }));
-    client.emit('rates.current', currentRates);
   }
 
   handleDisconnect(client: Socket): void {
-    this.lastReplayAt.delete(client.id);
-    const ip = client.handshake?.address;
-    const open = ip ? this.connectionsByIp.get(ip) : undefined;
-    open?.delete(client.id);
-    if (ip && open?.size === 0) this.connectionsByIp.delete(ip);
-    this.logger.log(`Client disconnected: ${client.id}`);
+    this.logger.debug(`Client disconnected: ${client.id}`);
   }
 
-  @SubscribeMessage('requestReplay')
-  handleReplay(client: Socket, lastReceivedAt: unknown): void {
-    const value = lastReceivedAt ?? 0;
-    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-      client.emit('rates.error', { message: 'since must be a timestamp' });
+  async broadcastRateUpdate(event: RateUpdateEvent): Promise<void> {
+    try {
+      const snapshot = await this.store.getSnapshot();
+      snapshot[event.currencyPair] = event.rate;
+      await this.store.setSnapshot(snapshot);
+      await this.store.pushReplay(event);
+      this.server?.emit('rates.updated', event);
+    } catch (err) {
+      this.logger.error(`Failed to broadcast rate update: ${(err as Error).message}`);
+    }
+  }
+
+  @SubscribeMessage('rates.replay')
+  async handleReplay(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() payload: { lastReceivedAt?: unknown },
+  ): Promise<void> {
+    const lastReceivedAt = payload?.lastReceivedAt;
+    if (typeof lastReceivedAt !== 'number' || !Number.isFinite(lastReceivedAt)) {
+      client.emit('rates.replay.error', { message: 'Invalid lastReceivedAt' });
       return;
     }
-    const last = this.lastReplayAt.get(client.id);
-    if (last !== undefined && Date.now() - last < REPLAY_INTERVAL_MS) return;
-
-    const replayWindowMs =
-      this.config.get<number>('RATE_REPLAY_WINDOW_MS') ??
-      DEFAULT_REPLAY_WINDOW_MS;
-    const since = Math.max(Date.now() - replayWindowMs, value);
-
-    // The buffer is per instance: after reconnecting to another replica a
-    // client may see a different replay.
-    const missed = this.eventBuffer.filter((e) => e.timestamp > since);
-    if (missed.length > 0) {
-      this.lastReplayAt.set(client.id, Date.now());
-      client.emit('rates.replay', missed);
+    const now = Date.now();
+    if (lastReceivedAt > now || now - lastReceivedAt > MAX_REPLAY_WINDOW_MS) {
+      client.emit('rates.replay.error', { message: 'lastReceivedAt out of window' });
+      return;
     }
-  }
-
-  /**
-   * Seeds the current-rate snapshot without emitting or buffering an update.
-   * Used at startup so clients connecting before the first refresh cycle still
-   * receive real rates in `rates.current` rather than an empty array.
-   */
-  seedCurrentRates(rates: Array<{ currencyPair: string; rate: number }>): void {
-    for (const { currencyPair, rate } of rates) {
-      this.currentRates.set(currencyPair, rate);
+    try {
+      const events = await this.store.getReplay(lastReceivedAt);
+      client.emit('rates.replay', events);
+    } catch (err) {
+      this.logger.error(`Failed to replay rates: ${(err as Error).message}`);
     }
-    this.logger.log(`Seeded ${rates.length} current rate(s)`);
-  }
-
-  broadcastRateUpdate(currencyPair: string, rate: number): void {
-    const event: BufferedEvent = { currencyPair, rate, timestamp: Date.now() };
-
-    this.currentRates.set(currencyPair, rate);
-    this.eventBuffer.push(event);
-
-    if (this.eventBuffer.length > this.maxBufferSize) {
-      this.eventBuffer = this.eventBuffer.slice(-this.maxBufferSize);
-    }
-
-    this.server?.emit('rates.updated', event);
   }
 }

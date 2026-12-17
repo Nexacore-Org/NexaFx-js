@@ -1,12 +1,20 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { QueueMonitorController } from './queue-monitor.controller';
 import { QUEUE_NAMES } from './queue.constants';
-import { NotFoundException } from '@nestjs/common';
+import {
+  NotFoundException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { Queue } from 'bull';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { AuditService } from '../audit/audit.service';
 
 describe('QueueMonitorController', () => {
   let controller: QueueMonitorController;
   let mockQueue: Queue;
+  let auditService: { log: jest.Mock };
 
   beforeEach(async () => {
     mockQueue = {
@@ -20,11 +28,16 @@ describe('QueueMonitorController', () => {
         .mockResolvedValue([
           { id: '1', name: 'test-job', failedReason: 'error', timestamp: 123 },
         ]),
+      getJob: jest.fn(),
+      clean: jest.fn(),
     } as unknown as Queue;
+
+    auditService = { log: jest.fn().mockResolvedValue(undefined) };
 
     const module: TestingModule = await Test.createTestingModule({
       controllers: [QueueMonitorController],
       providers: [
+        { provide: `BullQueue_${QUEUE_NAMES.DEFAULT}`, useValue: mockQueue },
         { provide: `BullQueue_${QUEUE_NAMES.EMAIL}`, useValue: mockQueue },
         {
           provide: `BullQueue_${QUEUE_NAMES.NOTIFICATION}`,
@@ -34,8 +47,23 @@ describe('QueueMonitorController', () => {
           provide: `BullQueue_${QUEUE_NAMES.TRANSACTION}`,
           useValue: mockQueue,
         },
+        { provide: `BullQueue_${QUEUE_NAMES.WEBHOOKS}`, useValue: mockQueue },
+        {
+          provide: `BullQueue_${QUEUE_NAMES.STATEMENTS}`,
+          useValue: mockQueue,
+        },
+        {
+          provide: `BullQueue_${QUEUE_NAMES.ADMIN_EXPORTS}`,
+          useValue: mockQueue,
+        },
+        { provide: AuditService, useValue: auditService },
       ],
-    }).compile();
+    })
+      .overrideGuard(JwtAuthGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(RolesGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
 
     controller = module.get<QueueMonitorController>(QueueMonitorController);
   });
@@ -61,6 +89,85 @@ describe('QueueMonitorController', () => {
   it('throws NotFoundException for unknown queue', async () => {
     await expect(controller.getFailed('unknown-queue')).rejects.toThrow(
       NotFoundException,
+    );
+  });
+
+  it('returns 409 when retrying a non-failed job', async () => {
+    const job = {
+      id: 'job-1',
+      isFailed: jest.fn().mockResolvedValue(false),
+      retry: jest.fn(),
+    };
+    (mockQueue.getJob as jest.Mock).mockResolvedValue(job);
+
+    await expect(
+      controller.retryFailed(QUEUE_NAMES.EMAIL, 'job-1', { user: { id: 'admin-1' } }),
+    ).rejects.toThrow(ConflictException);
+    expect(job.retry).not.toHaveBeenCalled();
+  });
+
+  it('denies retry for non-idempotent transaction jobs', async () => {
+    const job = {
+      id: 'job-2',
+      data: {},
+      isFailed: jest.fn().mockResolvedValue(true),
+      retry: jest.fn(),
+    };
+    (mockQueue.getJob as jest.Mock).mockResolvedValue(job);
+
+    await expect(
+      controller.retryFailed(QUEUE_NAMES.TRANSACTION, 'job-2', {
+        user: { id: 'admin-1' },
+      }),
+    ).rejects.toThrow(ForbiddenException);
+    expect(job.retry).not.toHaveBeenCalled();
+  });
+
+  it('logs an audit entry when retrying a failed job', async () => {
+    const job = {
+      id: 'job-3',
+      isFailed: jest.fn().mockResolvedValue(true),
+      retry: jest.fn().mockResolvedValue(undefined),
+    };
+    (mockQueue.getJob as jest.Mock).mockResolvedValue(job);
+
+    const result = await controller.retryFailed(QUEUE_NAMES.EMAIL, 'job-3', {
+      user: { id: 'admin-1' },
+    });
+
+    expect(result).toEqual({ id: 'job-3', retried: true });
+    expect(auditService.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'queue.job.retried',
+        actorId: 'admin-1',
+        metadata: { queue: QUEUE_NAMES.EMAIL, jobId: 'job-3' },
+      }),
+    );
+  });
+
+  it('logs an audit entry when cleaning failed jobs', async () => {
+    (mockQueue.clean as jest.Mock).mockResolvedValue([
+      { id: 'job-4' },
+      { id: 'job-5' },
+    ]);
+
+    const result = await controller.cleanFailed(
+      QUEUE_NAMES.EMAIL,
+      { limit: 10 },
+      { user: { id: 'admin-1' } },
+    );
+
+    expect(result).toEqual({ cleaned: 2, jobIds: ['job-4', 'job-5'] });
+    expect(auditService.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'queue.failed.cleaned',
+        actorId: 'admin-1',
+        metadata: expect.objectContaining({
+          queue: QUEUE_NAMES.EMAIL,
+          jobIds: ['job-4', 'job-5'],
+          count: 2,
+        }),
+      }),
     );
   });
 });
