@@ -1,5 +1,7 @@
-import { IsNumber, IsString, IsUUID, Length, Matches } from 'class-validator';
+import { IsNotEmpty, IsNumber, IsString, IsUUID, Length, Matches, Max, Min } from 'class-validator';
 import { IsNotZero } from '../../common/validators/is-not-zero.decorator';
+
+const MAX_ADJUSTMENT = 1_000_000;
 
 export class AdjustBalanceDto {
   @IsUUID()
@@ -12,5 +14,12 @@ export class AdjustBalanceDto {
 
   @IsNumber()
   @IsNotZero()
+  @Min(-MAX_ADJUSTMENT)
+  @Max(MAX_ADJUSTMENT)
   delta!: number;
+
+  @IsString()
+  @IsNotEmpty()
+  @Length(3, 200)
+  reason!: string;
 }
