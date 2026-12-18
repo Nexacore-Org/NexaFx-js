@@ -147,18 +147,8 @@ async function createCacheOptions(configService: ConfigService<Configuration>) {
     ConfigModule,
     AdminAuditModule,
     AccountClosureModule,
-    LoggerModule.forRoot({
-      pinoHttp: {
-        level: process.env.LOG_LEVEL || 'info',
-        ...correlationPinoOptions,
-        transport:
-          process.env.NODE_ENV !== 'production'
-            ? { target: 'pino-pretty', options: { singleLine: true } }
-            : undefined,
-      },
-    }),
-    LocksModule,
     LoggerModule.forRoot({ pinoHttp: buildPinoHttpOptions() }),
+    LocksModule,
     CacheModule.registerAsync({
       isGlobal: true,
       imports: [ConfigModule],
