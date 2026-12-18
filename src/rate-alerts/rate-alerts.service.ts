@@ -91,13 +91,16 @@ export class RateAlertsService {
     page: number;
     limit: number;
   }> {
+    const safePage = Number.isFinite(page) && page > 0 ? Math.floor(page) : 1;
+    const safeLimit =
+      Number.isFinite(limit) && limit > 0 ? Math.min(Math.floor(limit), 100) : 20;
     const [items, total] = await this.alertsRepo.findAndCount({
       where: { userId },
       order: { createdAt: 'DESC' },
-      skip: (page - 1) * limit,
-      take: limit,
+      skip: (safePage - 1) * safeLimit,
+      take: safeLimit,
     });
-    return { items, total, page, limit };
+    return { items, total, page: safePage, limit: safeLimit };
   }
 
   async deactivate(alertId: string, userId: string): Promise<void> {
@@ -132,11 +135,19 @@ export class RateAlertsService {
       });
       if (alerts.length === 0) continue;
 
+      const matched = alerts.filter((alert) => {
+        const rate = normalizedRates[alert.currencyPair];
+        const target = Number(alert.targetRate);
+        if (!Number.isFinite(rate) || !Number.isFinite(target)) return false;
+        return alert.direction === 'above' ? rate >= target : rate <= target;
+      });
+      if (matched.length === 0) continue;
+
       const result = await this.alertsRepo
         .createQueryBuilder()
         .update(RateAlertEntity)
         .set({ triggered: true, triggeredAt: () => 'CURRENT_TIMESTAMP' })
-        .whereInIds(alerts.map((alert) => alert.id))
+        .whereInIds(matched.map((alert) => alert.id))
         .andWhere('"triggered" = false')
         .andWhere('"isActive" = true')
         .returning(['id'])
@@ -145,7 +156,7 @@ export class RateAlertsService {
       const rows = (Array.isArray(result.raw) ? result.raw : []) as Array<{
         id: string;
       }>;
-      const byId = new Map(alerts.map((alert) => [alert.id, alert]));
+      const byId = new Map(matched.map((alert) => [alert.id, alert]));
       for (const row of rows) {
         const alert = byId.get(row.id);
         if (!alert) continue;
