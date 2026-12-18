@@ -21,6 +21,12 @@ export interface PostgresConnectionOptions {
   password: string;
   database: string;
   ssl: false | { rejectUnauthorized: boolean; ca?: string };
+  extra?: {
+    max?: number;
+    min?: number;
+    idleTimeoutMillis?: number;
+    connectionTimeoutMillis?: number;
+  };
 }
 
 /**
@@ -41,12 +47,23 @@ export function buildPostgresConnectionOptions(): PostgresConnectionOptions {
   const rejectUnauthorized = process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false';
   const ca = sslEnabled ? resolveCa(process.env.DB_SSL_CA) : undefined;
 
+  const poolMax = parseInt(process.env.DB_POOL_MAX || '', 10);
+  const poolMin = parseInt(process.env.DB_POOL_MIN || '', 10);
+  const poolIdle = parseInt(process.env.DB_POOL_IDLE_TIMEOUT_MS || '', 10);
+  const poolAcquire = parseInt(process.env.DB_POOL_ACQUIRE_TIMEOUT_MS || '', 10);
+
   return {
     host: process.env.DB_HOST || 'localhost',
     port: parseInt(process.env.DB_PORT || '5432', 10),
     username: process.env.DB_USER || 'postgres',
-    password: process.env.DB_PASSWORD || 'postgres',
+    password: process.env.DB_PASSWORD ?? '',
     database: process.env.DB_NAME || 'nexafx_dev',
     ssl: sslEnabled ? { rejectUnauthorized, ...(ca ? { ca } : {}) } : false,
+    extra: {
+      ...(Number.isFinite(poolMax) ? { max: poolMax } : {}),
+      ...(Number.isFinite(poolMin) ? { min: poolMin } : {}),
+      ...(Number.isFinite(poolIdle) ? { idleTimeoutMillis: poolIdle } : {}),
+      ...(Number.isFinite(poolAcquire) ? { connectionTimeoutMillis: poolAcquire } : {}),
+    },
   };
 }
